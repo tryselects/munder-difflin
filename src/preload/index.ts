@@ -1,3 +1,4 @@
+import type { StudioDoc, StudioAction, StudioId, StudioSetup, StudioState, StudioTurn } from '../shared/studio';
 import type { IntegrationActivityItem, IntegrationActivityKey } from '../shared/integrationActivity';
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import type { AttachWant } from '../shared/attachDialog';
@@ -655,6 +656,14 @@ export interface PreservedWorktreeSnapshot {
 }
 
 const api = {
+  studioLoad: (): Promise<StudioState | null> => ipcRenderer.invoke('studio:load'),
+  studioCreate: (setup: StudioSetup): Promise<StudioState> => ipcRenderer.invoke('studio:create', setup),
+  studioUpdate: (setup: StudioSetup): Promise<StudioState> => ipcRenderer.invoke('studio:update', setup),
+  studioAsk: (id: StudioId, message: string, action?: StudioAction): Promise<StudioTurn> =>
+    ipcRenderer.invoke('studio:ask', id, message, action),
+  studioDocument: (id: StudioId, doc: StudioDoc, edit?: { previous: string; value: string }): Promise<string> =>
+    ipcRenderer.invoke('studio:document', id, doc, edit),
+  studioFolder: (id: StudioId): Promise<string> => ipcRenderer.invoke('studio:folder', id),
   version: __APP_VERSION__,
 
   // ─── Analytics ───────────────────────────────────────────────────────────

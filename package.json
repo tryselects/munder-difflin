@@ -12,6 +12,7 @@
   },
   "scripts": {
     "dev": "electron-vite dev",
+    "studio": "npm run build && electron . --studio",
     "build": "electron-vite build && npm run copy:main-assets",
     "copy:main-assets": "node tools/copy-main-assets.cjs",
     "preview": "electron-vite preview",

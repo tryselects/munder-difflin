@@ -182,7 +182,7 @@ function firstWords(prompt: string | undefined, maxWords = 6, maxChars = 42): st
 }
 
 /** The office floor: the default office, drawn with Pixi inside the shared edge. */
-export function OfficeFloor() {
+export function OfficeFloor({ studio }: { studio?: 'arrive' | 'restore' } = {}) {
   const { t, i18n } = useTranslation();
   const activity = (a: Agent, fallback = ''): string => liveActivity(a, fallback, t);
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -364,7 +364,7 @@ export function OfficeFloor() {
       // everything that wakes the hive without you, schedules first among them.
       const calTs = mapRenderer.tileSize;
       const calG = new Graphics();
-      calG.eventMode = 'static';
+      calG.eventMode = studio ? 'none' : 'static';
       calG.cursor = 'pointer';
       calG.position.set(theme.anchors.calendar.x * calTs + 8, theme.anchors.calendar.y * calTs + 5);
       calG.zIndex = 3 * calTs;
@@ -1430,10 +1430,12 @@ export function OfficeFloor() {
       };
       // Nobody sees the board while the floor is paused: skip those beats, and
       // the pause effect polls once at once on resume. The interval stays.
-      if (!pausedRef.current) void pollTaskBoard();
-      const taskBoardPoll = setInterval(() => { if (!pausedRef.current) void pollTaskBoard(); }, 5000);
-      (app as any).__taskBoardPoll = taskBoardPoll;
-      taskBoardPollRef.current = () => { if (mountIdRef.current === mountId) void pollTaskBoard(); };
+      if (!studio) {
+        if (!pausedRef.current) void pollTaskBoard();
+        const taskBoardPoll = setInterval(() => { if (!pausedRef.current) void pollTaskBoard(); }, 5000);
+        (app as any).__taskBoardPoll = taskBoardPoll;
+        taskBoardPollRef.current = () => { if (mountIdRef.current === mountId) void pollTaskBoard(); };
+      }
 
       // An edited custom avatar repaints on the floor without a rebuild: every
       // figure wearing it swaps frames. (A deleted one keeps its last frames
@@ -1466,6 +1468,10 @@ export function OfficeFloor() {
           if (seatIndex != null) seatClaims.delete(seatIndex);
           throw err;
         }
+        // Give each new hire a turn through the door. Restores start seated.
+        if (studio === 'arrive' && seatIndex && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          await new Promise(resolve => setTimeout(resolve, (seatIndex - 1) * 900));
+        }
         // Bail if the agent was removed (or scene torn down) while loading.
         if (mountIdRef.current !== mountId) return;
         if (!useStore.getState().agents.some((a) => a.id === agent.id)) {
@@ -1479,7 +1485,7 @@ export function OfficeFloor() {
           frames,
           seatTile,
           seatDirection: facingForSeat(seatTile),
-          spawnTile: agent.isGod ? seatTile : entrance, // captain starts at the reserved chair; others walk in
+          spawnTile: agent.isGod || studio === 'restore' ? seatTile : entrance, // captain starts at the reserved chair; others walk in
           glowColor: colors.accent[agent.accent] ?? hexToNumber(member.shirt),
           onClick: (id) => useStore.getState().select(id),
           bubbleArea: theme.art,
@@ -1499,7 +1505,7 @@ export function OfficeFloor() {
           character.setCupSpot({ x: top.x * ts2 + 18, y: top.y * ts2 + 23 });
         }
         runtimes.set(agent.id, rt);
-        applyState(agent, rt, true);
+        applyState(agentById(agent.id) ?? agent, rt, true);
       };
 
       const removeCharacter = (id: string) => {
@@ -1553,6 +1559,14 @@ export function OfficeFloor() {
 
         const c = rt.character;
         c.setBaseAlpha(agent.status === 'ghost' ? 0.5 : 1);
+
+        if (studio) {
+          const busy = agent.status === 'thinking';
+          c.sitAtDesk(busy);
+          if (busy) c.showThought(agent.action);
+          else c.hideThought();
+          return;
+        }
 
         // The orchestrator keeps the reserved chair in every status.
         if (agent.isGod) {
@@ -1865,10 +1879,12 @@ export function OfficeFloor() {
           rt.character.setBubbleZoom(zoom);
           rt.character.update(dt);
         }
-        updateCafeteria(dt);
-        updateCoffeeRuns(dt);
-        updateErrands(dt);
-        updateBossAura(dt);
+        if (!studio) {
+          updateCafeteria(dt);
+          updateCoffeeRuns(dt);
+          updateErrands(dt);
+          updateBossAura(dt);
+        }
         updateDeskLife(dt);
         updateBoardMoves(dt);
         resolveBubbleOverlaps();
@@ -1973,7 +1989,7 @@ export function OfficeFloor() {
       try { Ticker.system.start(); } catch { /* noop */ }
       while (host.firstChild) host.removeChild(host.firstChild);
     };
-  }, [glGeneration, i18n.language]);
+  }, [glGeneration, i18n.language, studio]);
 
   return (
     <FloorEdge fill={hex(colors.ink[900])}>

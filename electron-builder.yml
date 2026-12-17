@@ -33,6 +33,8 @@ files:
 # resources dir (process.resourcesPath). It runs under `node`, NOT inside the
 # asar, so the office worker can invoke `node <resources>/md-slack-reply.cjs`.
 extraResources:
+  - from: resources/studios
+    to: studios
   - from: resources/md-slack-reply.cjs
     to: md-slack-reply.cjs
   # The keys and secrets helper: a running agent uses a key saved in Settings

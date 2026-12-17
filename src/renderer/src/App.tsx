@@ -15,6 +15,7 @@ import { CommandCenterPanel } from '@/components/CommandCenterPanel';
 import { AgentStrip } from '@/components/AgentStrip';
 import { AddAgentModal } from '@/components/AddAgentModal';
 import { MichaelBooting } from '@/components/MichaelBooting';
+import { StudioApp } from '@/studio/StudioApp';
 import { OnboardingWizard } from '@/components/OnboardingWizard';
 import { markBootShellMounted, markReconciled, skipBootWait, useBootGate } from '@/store/bootGate';
 import { holdForRecords, releaseIfDoor } from '@/components/bootSplash';
@@ -188,6 +189,7 @@ export function App() {
     return false;
   });
   useEffect(() => { markHiveOpen(hiveOpened); }, [hiveOpened]);
+  const [classic, setClassic] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   /** Which tab Settings opens on. Set by a `cth:open-settings` deep link, reset
    *  to undefined (→ General) whenever the modal is opened the normal way. */
@@ -399,6 +401,7 @@ export function App() {
   }
 
   if (!config.onboardingComplete) {
+    if (!config.harnessHome && !classic) return <StudioApp onClassic={() => setClassic(true)} />;
     return <OnboardingWizard onComplete={(next) => { setConfig(next); setHiveOpened(true); }} />;
   }
 

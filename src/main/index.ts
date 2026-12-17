@@ -1,6 +1,7 @@
 // First, for its side effect: the office's data folder is registered before any
 // other module here is evaluated (src/core/paths.ts).
 import './electronPaths';
+import { registerStudio } from './studioIpc';
 import { AgentDemand } from '../core/agentDemand';
 import { localDemandAllowed } from '../shared/localDemand';
 import { joinCommandLine, tokenizeCommand } from '../shared/commandLine';
@@ -204,6 +205,10 @@ const rendererUrl = devRendererUrl(app.isPackaged, process.env);
 // stray env var can never move real data.
 if (!app.isPackaged && process.env.MD_USER_DATA) {
   app.setPath('userData', process.env.MD_USER_DATA);
+} else if (!app.isPackaged && process.argv.includes('--studio')) {
+  const studioProfile = join(app.getPath('appData'), 'munder-difflin-fork');
+  mkdirSync(studioProfile, { recursive: true });
+  app.setPath('userData', studioProfile);
 }
 
 // 0.5.3, B23 PART 2: A FLOOR IS A PROCESS. New Floor spawns this same binary
@@ -5256,6 +5261,11 @@ ipcMain.handle('integrations:activity', (evt, key: unknown) => {
   const nameOf = (id: string): string | undefined => reg.agents[id]?.name ?? (id === 'god' && reg.godId ? reg.agents[reg.godId]?.name : undefined);
   return integrationActivity(root ? join(root, 'log.jsonl') : null, key, { nameOf });
 });
+registerStudio(sender => {
+  const config = readConfig();
+  return primaryWindow?.webContents === sender && !config.onboardingComplete && !config.harnessHome;
+});
+
 ipcMain.handle('config:get', (evt): HarnessConfig | Promise<HarnessConfig> => {
   return readConfig();
 });
