@@ -9,7 +9,13 @@ description: Rank up to 100 recent YouTube Shorts from public metadata, then ana
 
 ## 1. 목록 수집
 
-PD는 오피스 홈 아래 `outputs/channel-research/<채널명>-<YYYYMMDD-HHMMSS>`를 이번 작업 폴더로 정한다. 채널명은 파일명에 적합한 문자로 정리한다. 기존 작업과 섞지 않는다. 카드와 의뢰에 이 폴더와 스킬 경로를 전달한다. 아래 명령은 이 스킬 디렉터리에서 실행하며 작업 폴더(RUN)는 절대 경로를 사용한다. Python 3.11+, 최신 yt-dlp와 FFmpeg가 필요하다.
+PD는 오피스 홈 아래 `outputs/channel-research/<채널명>-<YYYYMMDD-HHMMSS>`를 이번 작업 폴더로 정한다. 채널명은 파일명에 적합한 문자로 정리한다. 기존 작업과 섞지 않는다. 카드와 의뢰에 이 폴더와 스킬 경로를 전달한다. 아래 명령은 이 스킬 디렉터리에서 실행하며 작업 폴더(RUN)는 절대 경로를 사용한다. Python 3.11+, 최신 yt-dlp와 FFmpeg가 필요하다. 별도 환경을 사용한다면 각 셸에서 아래처럼 이 작업에만 적용한다. 시스템 도구는 변경하지 않는다.
+
+```sh
+if [ -x "$HOME/.venvs/channel-research/bin/yt-dlp" ]; then
+  export PATH="$HOME/.venvs/channel-research/bin:$PATH"
+fi
+```
 
 ```sh
 python3 -B collect.py "$URL" "$RUN"
