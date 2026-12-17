@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   LuActivity,
+  LuClapperboard,
+  LuMessagesSquare,
   LuBookOpen,
   LuBrain,
   LuChevronRight,
@@ -24,11 +26,14 @@ import { triggerHistoryVisible, useStore, type Agent } from '@/store/store';
 import { useTaskLedger } from '@/store/taskLedger';
 import type { HarnessConfig } from '@/store/config';
 import { waitsOnHuman } from './TasksKanban';
-import { ActivityTab, CommandCenterPanel, TABS, type CCTab } from './CommandCenterPanel';
+import { studioLabel, ActivityTab, CommandCenterPanel, TABS, type CCTab } from './CommandCenterPanel';
 import { AgentDetailPanel } from './AgentDetailPanel';
 import { AgentStrip } from './AgentStrip';
 import { SidebarSplitter } from './SidebarSplitter';
+import { StudioChat } from './StudioChat';
+import { OfficeOutputs } from './OfficeOutputs';
 import './officeWorkspace.css';
+import './studioPanels.css';
 
 const icons = {
   office: LuHouse,
@@ -50,7 +55,7 @@ const tools: CCTab[] = ['memory', 'skills', 'triggers', 'graph', 'trigger-histor
 function home() {
   useStore.setState({ agentPaneOpen: false, ccTabRequest: null });
 }
-function navigate(page: CCTab) {
+function navigate(page: CCTab | 'outputs') {
   const state = useStore.getState();
   const leader = state.agents.find((a) => a.isGod);
   if (!leader) return;
@@ -87,10 +92,18 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
   const [collapsed, collapse] = useState(viewport < 1060);
   const search = useRef<HTMLInputElement>(null);
   const matches = (s: string) => s.toLowerCase().includes(query.trim().toLowerCase());
-  const visible = TABS.filter((d) => d.key !== 'trigger-history' || history);
+  const developer = useStore((s) => s.developerMode);
+  const visible = TABS.filter(
+    (d) => developer || !['graph', 'trigger-history', 'workers', 'terminal'].includes(d.key),
+  ).filter((d) => d.key !== 'trigger-history' || history);
   const current = visible.find((d) => d.key === request?.tab);
-  const page = leader && agent?.isGod ? (current?.key ?? (details ? 'terminal' : undefined)) : undefined;
-  const employee = !page && details && agent && !agent.isGod ? agent : null;
+  const page =
+    leader && agent?.isGod
+      ? request?.tab === 'outputs'
+        ? 'outputs'
+        : (current?.key ?? (developer && details ? 'terminal' : undefined))
+      : undefined;
+  const employee = !page && details && agent && (!agent.isGod || !developer) ? agent : null;
 
   useEffect(() => {
     const find = (e: KeyboardEvent) => {
@@ -115,7 +128,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
   const item = (key: CCTab) => {
     const def = visible.find((d) => d.key === key);
     if (!def) return null;
-    const text = t(def.labelKey);
+    const text = developer ? t(def.labelKey) : studioLabel(key, i18n.language, t(def.labelKey));
     if (!matches(text) && !matches(key)) return null;
     const Icon = icons[key];
     return (
@@ -182,7 +195,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
           <button
             title="Office"
             data-page="office"
-            aria-current={!page ? 'page' : undefined}
+            aria-current={!page && !employee?.isGod ? 'page' : undefined}
             onClick={() => {
               setQuery('');
               home();
@@ -191,7 +204,37 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
             <LuHouse />
             <span>Office</span>
           </button>
-          {primary.map(item)}
+          {!developer && leader && matches(label('Chat', '채팅')) && (
+            <button
+              data-page="chat"
+              title={label('Chat', '채팅')}
+              aria-current={employee?.isGod ? 'page' : undefined}
+              onClick={() => {
+                setQuery('');
+                useStore.getState().select(leader.id);
+              }}
+            >
+              <LuMessagesSquare />
+              <span>{label('Chat', '채팅')}</span>
+            </button>
+          )}
+          {(developer ? primary : (['human', 'tasks'] as CCTab[])).map(item)}
+          {matches(label('Outputs', '결과물')) && (
+            <button
+              data-page="outputs"
+              title={label('Outputs', '결과물')}
+              disabled={!leader}
+              aria-current={page === 'outputs' ? 'page' : undefined}
+              onClick={() => {
+                setQuery('');
+                navigate('outputs');
+              }}
+            >
+              <LuClapperboard />
+              <span>{label('Outputs', '결과물')}</span>
+            </button>
+          )}
+          {!developer && [item('activity'), item('floor')]}
           {query &&
             agents
               .filter((a) => matches(a.name))
@@ -209,7 +252,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
               ))}
           <h4>{label('Tools', '도구')}</h4>
           {tools.map(item)}
-          {matches('IDE') && (
+          {developer && matches('IDE') && (
             <button title="IDE" onClick={() => useStore.getState().setIdeOpen(true, agent?.id)}>
               <LuCode />
               <span>IDE</span>
@@ -251,7 +294,11 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
         </div>
         {page && leader && (
           <section className="office-command" data-active={page}>
-            <CommandCenterPanel agent={leader} workspaceTab={page} />
+            {page === 'outputs' ? (
+              <OfficeOutputs agents={agents} leader={leader} onDispatch={() => navigate('floor')} />
+            ) : (
+              <CommandCenterPanel agent={leader} workspaceTab={page} />
+            )}
           </section>
         )}
       </div>
@@ -268,7 +315,11 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
               <LuX />
               {label('Team monitor', '팀 모니터')}
             </button>
-            <AgentDetailPanel key={employee.id} agent={employee} />
+            {developer ? (
+              <AgentDetailPanel key={employee.id} agent={employee} />
+            ) : (
+              <StudioChat key={employee.id} agent={employee} />
+            )}
           </div>
         )}
         <div className="office-roster" hidden={!!employee}>

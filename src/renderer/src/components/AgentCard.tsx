@@ -1,3 +1,4 @@
+import { useStore } from '@/store/store';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PixelPanel } from './PixelPanel';
@@ -90,6 +91,9 @@ export function AgentCard({
   provider, model, ticketId, ticketTitle, lastTs, exit, onHold, onContextMenu, editRequest
 }: AgentCardProps) {
   const { t, i18n } = useTranslation();
+  const developer = useStore(s => s.developerMode);
+  const ko = i18n.language.startsWith('ko');
+  const standby = ko ? '대기 중' : 'Standby';
   const [hover, setHover] = useState(false);
   const typing = useHasTerminalDraft(ptyId);
 
@@ -112,12 +116,12 @@ export function AgentCard({
   const segments = pct !== null ? segmentsOf(pct) : Math.min(8, Math.max(0, progress));
   const gaugeTitle = pct !== null ? t('agentRow.contextTitle', { pct }) : t('agentCard.contextGaugeTitle');
   const engine = ENGINE_NAME[provider ?? 'claude'];
-  const word = modelWord(provider, model) ?? t('fullscreenTerminal.cliDefault');
+  const word = modelWord(provider, model) ?? (developer ? t('fullscreenTerminal.cliDefault') : ko ? '기본 모델' : 'Default model');
   const crashed = exit?.verdict === 'crashed';
   // The live line: the ticket id, then what the agent is doing now, or the
   // ticket's title while it says nothing, or its status word (a waiting agent
   // with nothing to say is waiting, not idle). A dead agent says so.
-  const liveText = exit
+  const liveText = !developer && status === 'sleeping' ? (ticketTitle || (ko ? '메시지를 보내면 시작해요' : 'Send a message to start')) : exit
     ? `${crashed ? t('agentRow.crashed') : exit.verdict === 'finished' ? t('agentRow.finished') : t('agentRow.stopped')} · ${exit.exitCode !== undefined ? `exit ${exit.exitCode}` : exit.signal !== undefined ? `signal ${exit.signal}` : ''}`.replace(/ · $/, '')
     : (status !== 'idle' && action) ? actionWords(action, t) : (ticketTitle || (action && actionWords(action, t)) || t(labelKeyByStatus[status]));
   const ticketTip = doingCount > 1 ? t('agentCard.doingTasksPlural', { count: doingCount }) : doingCount === 1 ? t('agentCard.doingTasks', { count: doingCount }) : ticketTitle;
@@ -184,7 +188,7 @@ export function AgentCard({
                   fontFamily: 'var(--cth-font-display)', fontSize: 7, lineHeight: '11px',
                   background: `var(--cth-${accent})`, color: 'var(--cth-ink-900)',
                   padding: '1px 4px 0', flexShrink: 0
-                }}>{t('agentCard.boss')}</span>
+                }}>{developer ? t('agentCard.boss') : ko ? '팀장' : 'Lead'}</span>
               )}
               {onHold && (
                 <span data-hold title={t('agentRow.oneOnOne')} style={{
@@ -199,14 +203,14 @@ export function AgentCard({
                   and the chip in 176px, and the chip's default padding took
                   the name down to "MICHA…". Same chip, tighter box. */}
               <PixelBadge status={typing ? 'typing' : status}
-                label={!typing && status === 'sleeping' && i18n.language.startsWith('ko') ? '절전 중' : undefined}
+                label={!typing && status === 'sleeping' && !developer ? standby : undefined}
                 style={{ flexShrink: 0, marginLeft: 'auto', padding: '1px 5px 0', gap: 4, fontSize: 10.5, lineHeight: '14px' }} />
             </div>
             {/* Line 2: engine tile, model, context percent. */}
             <div data-engine-line style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, height: 14, fontSize: 10.5, color: 'var(--cth-ink-500)' }}>
               <EngineMark provider={provider} size={13} title={`${engine} · ${word}`} />
               <span style={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{word}</span>
-              {pct !== null && (
+              {developer && pct !== null && (
                 <span data-context-pct title={gaugeTitle} style={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums', fontWeight: 500, color: percentColor(pct) }}>{pct}%</span>
               )}
             </div>
@@ -240,7 +244,7 @@ export function AgentCard({
                 onClick={(e) => e.stopPropagation()}
               >
                 <RealtimeMichaelToggle />
-                <CostHud compact />
+                {developer && <CostHud compact />}
               </div>
             )}
             {/* The gauge, pinned to the card's bottom edge. */}

@@ -1,3 +1,4 @@
+import { deliveryBrief } from '@shared/officeOutputs';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PixelPanel } from './PixelPanel';
@@ -71,8 +72,17 @@ export const TABS: { key: CCTab; labelKey: string; icon: Parameters<typeof Icon>
  *  and renders the real terminal. The docked instance renders the "open in
  *  fullscreen" placeholder instead — two live xterms on one pty fight over its
  *  cols/rows and corrupt the display. */
+export function studioLabel(key: CCTab, language: string, fallback: string) {
+  const ko = language.startsWith('ko');
+  if (key === 'floor') return ko ? '팀' : 'Team';
+  if (key === 'human') return ko ? '받은 요청' : 'Inbox';
+  if (key === 'triggers') return ko ? '자동화' : 'Automations';
+  return fallback;
+}
+
 export function CommandCenterPanel({ agent, fullscreen = false, workspaceTab }: { agent: Agent; fullscreen?: boolean; workspaceTab?: CCTab }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const developer = useStore(s => s.developerMode);
   const [localTab, setLocalTab] = useState<CCTab>('terminal');
   const tab = workspaceTab ?? localTab;
   const setTab = workspaceTab ? useStore.getState().requestCommandCenterTab : setLocalTab;
@@ -147,7 +157,7 @@ export function CommandCenterPanel({ agent, fullscreen = false, workspaceTab }: 
           <div style={{
             fontFamily: 'var(--cth-font-display)', fontSize: 10, lineHeight: '14px', color: 'var(--cth-ink-900)',
             whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
-          }}>{heading ? t(heading.labelKey) : t('commandCenter.title')}</div>
+          }}>{heading ? (developer ? t(heading.labelKey) : studioLabel(heading.key,i18n.language,t(heading.labelKey))) : t('commandCenter.title')}</div>
           <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 1, minWidth: 0 }}>
             <PixelBadge status={agent.status} />
             <span style={{
@@ -164,7 +174,7 @@ export function CommandCenterPanel({ agent, fullscreen = false, workspaceTab }: 
           {/* Floor-level surface with no agent of its own: the honest target is
               whoever is selected, stated explicitly rather than left to the
               IDE's fallback so the intent is visible at the call site. */}
-          <PixelButton variant="secondary" size="sm" onClick={() => {
+          {developer && <PixelButton variant="secondary" size="sm" onClick={() => {
             const s = useStore.getState();
             s.setIdeOpen(true, s.selectedId);
           }}>
@@ -176,7 +186,7 @@ export function CommandCenterPanel({ agent, fullscreen = false, workspaceTab }: 
             >
               <Icon name="code" /> {t('commandCenter.ide')}
             </span>
-          </PixelButton>
+          </PixelButton>}
         </div>
       </div>
 
@@ -299,7 +309,10 @@ export function CommandCenterPanel({ agent, fullscreen = false, workspaceTab }: 
 // ─── Floor tab — roster, model, dispatch, dirs, assistant ────────────────────
 
 function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const ko = i18n.language.startsWith('ko');
+  const developer = useStore(s => s.developerMode);
+  const [deliver, setDeliver] = useState(true);
   const rtl = useRtl();
   const agents = useStore((s) => s.agents);
   const godName = agents.find((a) => a.isGod)?.name ?? 'the orchestrator';
@@ -548,8 +561,16 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
   // 'broadcast' DEFAULT sent the same task to every worker at once. A worker
   // picked in the dropdown is forwarded as a SUGGESTION the god may follow.
   const dispatch = async () => {
-    const body = dispatchText.trim();
+    let body = dispatchText.trim();
     if (!body) return;
+    if (!developer && deliver) {
+      const folder = await window.cth.outputFolder().catch(() => null);
+      if (!folder) {
+        setDispatchMsg(ko ? '결과물 폴더를 열 수 없어요.' : 'Cannot open the output folder.');
+        return;
+      }
+      body += deliveryBrief(folder);
+    }
     const suggested = dispatchTo ? agents.find((a) => a.id === dispatchTo) : undefined;
     const full = suggested
       ? `${body}\n\n${t('commandCenter.dispatchSuggestion', { name: suggested.name, id: suggested.id })}`
@@ -558,7 +579,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
       { to: 'god', act: 'request', subject: t('commandCenter.taskFromHuman'), body: full },
       'human'
     );
-    setDispatchText('');
+    if (res.ok) setDispatchText('');
     setDispatchMsg(res.ok
       ? suggested
         ? t('commandCenter.sentToWithSuggestion', { godName, name: suggested.name })
@@ -646,10 +667,11 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
           value={dispatchText}
           onChange={(e) => setDispatchText(e.target.value)}
           rows={2}
-          placeholder={t('commandCenter.dispatchPlaceholder', { godName })}
+          placeholder={developer?t('commandCenter.dispatchPlaceholder', { godName }):ko?'예) 이번 인터뷰에서 30초 쇼츠 3편을 만들어 줘':'Create three 30-second clips from the interview'}
           style={textareaStyle}
         />
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6 }}>
+          {!developer && <label className="studio-deliver"><input type="checkbox" checked={deliver} onChange={e=>setDeliver(e.target.checked)}/>{ko?'결과물 폴더에 저장 요청':'Request delivery to Outputs'}</label>}
           <PixelButton variant="primary" size="sm" onClick={dispatch} disabled={!dispatchText.trim()}>
             {t('commandCenter.dispatch')}
           </PixelButton>
@@ -657,7 +679,12 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
         </div>
       </Section>
 
-      <Section title={t('commandCenter.agents')}>
+      {!developer && <div className="studio-team">{agents.map(a=><button key={a.id} onClick={()=>select(a.id)}>
+        <strong>{a.name}</strong><span className="studio-role">{a.isGod?(ko?'팀장':'Team lead'):a.description}</span>
+        <small>{a.model || (ko?'기본 모델':'Default model')}</small>
+        {a.sleeping?<small>{ko?'대기 중':'Standby'}</small>:<PixelBadge status={a.status}/>}
+      </button>)}</div>}
+      {developer && <Section title={t('commandCenter.agents')}>
         {agents.map((a) => {
           const agentProvider = inferAgentProvider(a.command, a.provider);
           const agentPreset = providerPreset(agentProvider);
@@ -975,11 +1002,12 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
             {t('commandCenter.telemetryNote')}
           </Muted>
         </div>
-      </Section>
+      </Section>}
 
       <ArchivedSection />
 
 
+      {developer && <>
       <Section title={t('commandCenter.directories')}>
         {repos.length === 0 && <Muted>{t('commandCenter.noRepos')}</Muted>}
         {repos.map((r) => (
@@ -1045,7 +1073,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
             ))}
           </>
         )}
-      </Section>
+      </Section></>}
     </Scroll>
   );
 }
@@ -1303,7 +1331,9 @@ interface LogEntry { ts?: number; kind?: string; [k: string]: unknown }
 
 export function ActivityTab({ preview = false }: { preview?: boolean } = {}) {
   const { t } = useTranslation();
+  const developer = useStore(s => s.developerMode);
   const [log, setLog] = useState<LogEntry[]>([]);
+  const activity=developer ? log : log.filter(e=>['spawn','message','escalate','approval'].includes(e.kind ?? ''));
   const [board, setBoard] = useState('');
   useEffect(() => {
     const refresh = async () => {
@@ -1328,7 +1358,7 @@ export function ActivityTab({ preview = false }: { preview?: boolean } = {}) {
   };
 
   if (preview) {
-    const recent = log.filter(e => ['spawn', 'message', 'drain', 'escalate', 'approval'].includes(e.kind ?? '')).slice(-2).reverse();
+    const recent = activity.filter(e => ['spawn', 'message', 'drain', 'escalate', 'approval'].includes(e.kind ?? '')).slice(-2).reverse();
     return <div className="office-events">
       {recent.length === 0 && <Muted>{t('commandCenter.nothingYet')}</Muted>}
       {recent.map((entry, i) => <div key={i}>
@@ -1341,10 +1371,10 @@ export function ActivityTab({ preview = false }: { preview?: boolean } = {}) {
   return (
     <Scroll>
       <Section title={t('commandCenter.activity')}>
-        {log.length === 0 && <Muted>{t('commandCenter.nothingYet')}</Muted>}
-        {[...log].reverse().map((e, i) => (
+        {activity.length === 0 && <Muted>{t('commandCenter.nothingYet')}</Muted>}
+        {[...activity].reverse().map((e, i) => (
           <div key={i} style={{ fontSize: 12, color: 'var(--cth-ink-700)', padding: '2px 0', display: 'flex', gap: 6 }}>
-            <span style={{ color: 'var(--cth-ink-300)', flexShrink: 0 }}>{e.kind ?? '·'}</span>
+            <span style={{ color: 'var(--cth-ink-300)', flexShrink: 0 }}>{developer ? e.kind : typeof e.ts==='number' ? new Date(e.ts).toLocaleTimeString() : '·'}</span>
             <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{fmt(e)}</span>
           </div>
         ))}

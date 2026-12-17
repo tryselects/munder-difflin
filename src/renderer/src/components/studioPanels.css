@@ -1,0 +1,290 @@
+.office-mode,
+.studio-deliver,
+.studio-review label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.office-mode {
+  padding: 10px 12px;
+  background: var(--cth-cream-200);
+  border-radius: 8px;
+  flex-wrap: wrap;
+}
+.office-mode span,
+.studio-deliver {
+  color: var(--cth-ink-500);
+}
+.office-mode input,
+.studio-deliver input,
+.studio-review input {
+  accent-color: var(--office-green);
+}
+.studio-chat,
+.studio-outputs,
+.studio-chat-body:not([hidden]),
+.studio-review {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.studio-chat,
+.studio-outputs {
+  font: 14px/1.5 var(--cth-font-ui);
+  color: var(--cth-ink-900);
+}
+:is(.studio-team, .studio-outputs, .studio-chat) :is(button, select):not([data-cth-button]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: 550 13px var(--cth-font-ui);
+  cursor: pointer;
+}
+:is(.studio-team, .studio-outputs, .studio-chat) button:not([data-cth-button]):hover,
+.studio-review select {
+  background: var(--cth-cream-200);
+}
+:is(.studio-chat, .studio-outputs) header,
+.studio-review footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+}
+:is(.studio-chat, .studio-outputs) > header {
+  padding: 0 16px;
+}
+:is(.studio-chat, .studio-outputs) header strong,
+.studio-chat header span,
+.studio-library nav span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  min-width: 0;
+}
+.studio-chat header span,
+.studio-review header strong,
+.studio-outputs > header small {
+  flex: 1;
+}
+:is(.studio-chat, .studio-outputs, .studio-team) :is(small, p),
+.studio-chat header span {
+  color: var(--cth-ink-500);
+  font-size: 12px;
+}
+.studio-chat nav {
+  display: flex;
+  gap: 2px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--cth-ink-100);
+}
+.studio-chat nav button:not([data-cth-button]) {
+  border-radius: 0;
+  padding: 10px 8px;
+  color: var(--cth-ink-500);
+  border-bottom: 2px solid transparent;
+}
+.studio-chat nav button[aria-pressed='true'] {
+  color: var(--office-green);
+  border-color: currentColor;
+}
+.studio-thread {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
+}
+.studio-thread article {
+  margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 4px;
+}
+.studio-thread article[data-mine='true'] {
+  align-items: end;
+}
+.studio-thread article div {
+  max-width: 95%;
+  user-select: text;
+  background: var(--cth-cream-200);
+  padding: 10px 12px;
+  border-radius: 4px 12px 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.studio-thread article[data-mine='true'] div {
+  background: var(--office-tint);
+  border-radius: 12px 4px 12px 12px;
+}
+.studio-thread p {
+  line-height: 1.7;
+  margin: 10px 0;
+}
+.studio-chat textarea {
+  font: 14px/1.55 var(--cth-font-ui) !important;
+  border-radius: 8px;
+  box-shadow: var(--cth-panel-border) !important;
+}
+.studio-working {
+  padding: 8px 16px;
+}
+.studio-thread button,
+.studio-team button:not([data-cth-button]) {
+  width: 100%;
+  text-align: start;
+  min-height: 52px;
+  border-bottom: 1px solid var(--cth-ink-100);
+}
+.studio-team button > .studio-role {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--cth-ink-500);
+}
+.studio-team button small {
+  margin-inline: 6px;
+}
+.studio-outputs {
+  container-type: inline-size;
+}
+.studio-outputs > header {
+  min-height: 60px;
+  border-bottom: 1px solid var(--cth-ink-100);
+  font-size: 16px;
+}
+.studio-library {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+}
+.studio-library nav {
+  width: clamp(150px, 29%, 252px);
+  overflow: auto;
+  padding: 10px;
+  border-right: 1px solid var(--cth-ink-100);
+}
+.studio-library nav button:not([data-cth-button]) {
+  width: 100%;
+  text-align: start;
+  padding: 12px 10px;
+  margin-bottom: 3px;
+  gap: 10px;
+}
+.studio-library nav svg {
+  flex: none;
+  font-size: 16px;
+}
+.studio-library nav small {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 450;
+}
+.studio-library nav button[aria-pressed='true']:not([data-cth-button]),
+.studio-outputs button.approved:not([data-cth-button]) {
+  color: var(--office-green);
+  background: var(--office-tint);
+}
+.studio-empty {
+  margin: auto;
+  max-width: 340px;
+  text-align: center;
+  padding: 24px;
+}
+.studio-empty svg {
+  font-size: 30px;
+  display: block;
+  margin: 0 auto 16px;
+  color: var(--office-green);
+}
+.studio-empty p {
+  font-size: 14px;
+}
+.studio-review {
+  padding: 6px 16px 14px;
+  gap: 10px;
+  overflow: auto;
+}
+.studio-review header button {
+  flex: none;
+}
+.studio-preview {
+  flex: 1;
+  min-height: 120px;
+  display: grid;
+  place-items: center;
+  background: #111714;
+  border-radius: 8px;
+  overflow: hidden;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.studio-preview :is(img, video) {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.studio-preview p {
+  color: #fff;
+}
+.studio-preview pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  color: var(--cth-ink-900);
+  background: var(--cth-cream-200);
+  height: 100%;
+  width: 100%;
+  padding: 20px;
+  overflow: auto;
+  font: 14px/1.7 var(--cth-font-ui);
+}
+.studio-review textarea {
+  resize: none;
+  border: 1px solid var(--cth-ink-100);
+  border-radius: 8px;
+  background: var(--cth-cream-100);
+  color: inherit;
+  padding: 12px;
+  font-size: 14px;
+}
+.studio-review footer {
+  flex-wrap: wrap;
+}
+.studio-review footer button {
+  margin-left: auto;
+}
+:is(.studio-outputs, .studio-chat) button.studio-action:not([data-cth-button]) {
+  background: var(--office-green);
+  color: var(--cth-cream-100);
+}
+.studio-action:disabled {
+  opacity: 0.52;
+  cursor: default;
+}
+@container (width < 610px) {
+  .studio-library {
+    flex-direction: column;
+  }
+  .studio-library nav {
+    width: 100%;
+    display: flex;
+    flex: none;
+    max-height: 91px;
+  }
+  .studio-library nav button:not([data-cth-button]) {
+    width: 160px;
+    flex: none;
+  }
+}

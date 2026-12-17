@@ -30,6 +30,7 @@ export interface EditAgentModalProps {
  * via updateAgent (engine changes apply on the next restart).
  */
 export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
+  const developer = useStore(s => s.developerMode);
   const updateAgent = useStore((s) => s.updateAgent);
   const [config, setConfig] = useState<HarnessConfig | null>(null);
 
@@ -74,7 +75,7 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
 
   const save = () => {
     const trimmedName = name.trim() || agent.name;
-    const trimmedDescription = description.trim() || 'a fresh harness';
+    const trimmedDescription = description.trim() || (developer ? 'a fresh harness' : 'Teammate');
     const trimmedGoal = goal.trim();
     const command = config
       ? buildSpawnCommand(config, model, provider)
@@ -170,7 +171,7 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
             <Section label="Engine" hint="provider · model · next restart">
               <Row label="Provider">
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {AGENT_PROVIDER_PRESETS.map((p) => {
+                  {AGENT_PROVIDER_PRESETS.filter(p => developer || p.id === provider || ['claude','codex'].includes(p.id)).map((p) => {
                     const active = provider === p.id;
                     return (
                       <button
@@ -212,7 +213,7 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
                           key={m.label}
                           type="button"
                           onClick={() => setModel(m.id)}
-                          title={m.id ?? 'CLI default model'}
+                          title={m.id ?? (developer ? 'CLI default model' : 'Default model')}
                           style={{
                             padding: '3px 8px 1px',
                             background: active ? `var(--cth-${accent}-light)` : 'var(--cth-cream-100)',
@@ -223,7 +224,7 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
                             color: 'var(--cth-ink-900)', cursor: 'pointer', border: 'none'
                           }}
                         >
-                          {m.label}
+                          {developer || m.id ? m.label : 'Default model'}
                         </button>
                       );
                     })}

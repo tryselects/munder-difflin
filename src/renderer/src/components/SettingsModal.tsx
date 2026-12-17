@@ -98,7 +98,9 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
   const godName = useStore((s) => s.agents.find((a) => a.isGod)?.name) ?? 'the orchestrator';
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [activeSection, setActiveSection] = useState<Section>(initialSection && NAV_SECTIONS.includes(initialSection) ? initialSection : 'General');
+  const developer = useStore(s => s.developerMode);
+  const sections = NAV_SECTIONS.filter(section => developer || !['Prerequisites','MCP Servers'].includes(section));
+  const [activeSection, setActiveSection] = useState<Section>(initialSection && sections.includes(initialSection) ? initialSection : 'General');
   /** The one draft every section file stages into (settings/draftStore.ts). */
   const [draft] = useState(createSettingsDraft);
   useSyncExternalStore(draft.subscribe, draft.version);
@@ -587,7 +589,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
 
                 {/* Left nav. `aria-current` says which section is showing. */}
                 <nav aria-label={t('settings.title')} style={navColumn}>
-                  {NAV_SECTIONS.map((section) => {
+                  {sections.map((section) => {
                     const active = activeSection === section;
                     return (
                       <button
@@ -615,6 +617,12 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                           on the latest?" is the question people open Settings to
                           answer, and the toolbar chip says nothing at all when
                           the answer is yes. */}
+                      <label className="office-mode">
+                        <input type="checkbox" data-office-developer checked={developer}
+                          onChange={e => useStore.getState().setDeveloperMode(e.target.checked)} />
+                        <strong>{i18n.language.startsWith('ko') ? '개발자 모드' : 'Developer mode'}</strong>
+                        <span>{i18n.language.startsWith('ko') ? '터미널, Git, IDE, 실행 명령과 고급 설정 표시' : 'Show Terminal, Git, IDE, launch commands and advanced settings'}</span>
+                      </label>
                       <UpdatesSection />
 
                       <div style={{ height: 1, background: 'var(--cth-ink-300)' }} />
@@ -680,6 +688,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                             </PixelButton>
                           </div>
                           {/* Graphics: Auto, GPU or CPU only, from the next start. */}
+                          {developer && <>
                           <GraphicsSetting />
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -707,6 +716,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                               {arabicTerminal ? t('common.on') : t('common.off')}
                             </PixelButton>
                           </div>
+                          </>}
                         </div>
                       </div>
 
@@ -880,7 +890,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                       </div>
                       {/* The project Codex folders allowed so far, with withdraw. */}
                       <div style={{ height: 18 }} />
-                      <CodexFoldersSection />
+                      {developer && <CodexFoldersSection />}
                     </>
                   )}
 
@@ -1205,7 +1215,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                   )}
 
                   {/* 0.5.3, feature 24: the worktrees on disk, and a guarded delete. */}
-                  {activeSection === 'General' && (
+                  {developer && activeSection === 'General' && (
                     <>
                       <WorktreesPanel />
                       <div style={sectionRule} />

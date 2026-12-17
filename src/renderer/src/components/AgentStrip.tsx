@@ -22,7 +22,8 @@ export interface AgentStripProps {
 }
 
 export function AgentStrip({ config }: AgentStripProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const developer = useStore(s => s.developerMode);
   // IDS ONLY (0.5.3, Pam's audit). The strip orders the cards; each card reads
   // its own agent (StripEntry, below). The roster's ids change when an agent
   // is added, removed or reordered, and for nothing else, so the pty parser's
@@ -141,7 +142,7 @@ export function AgentStrip({ config }: AgentStripProps) {
         onClick={() => setAddAgentOpen(true)}
       >
         <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', whiteSpace: 'nowrap' }}>
-          <Icon name="plus" /> {t('agentStrip.addAgent')}
+          <Icon name="plus" /> {developer ? t('agentStrip.addAgent') : i18n.language.startsWith('ko') ? '팀원 추가' : 'Add teammate'}
         </span>
       </PixelButton>
       {/* ONE restore control, pinned to the strip's right edge. Busy (manual OR

@@ -1,3 +1,4 @@
+import { chatText } from '@shared/officeOutputs';
 import { ClipboardEvent, DragEvent, KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { StuckQueueNotice } from './StuckQueueNotice';
 import { useTranslation } from 'react-i18next';
@@ -33,6 +34,7 @@ interface Attachment {
 // Prepended (only to the enqueued value, never the visible draft) when the
 
 export interface MessageQueueComposerProps {
+  chat?: boolean;
   agent: Agent;
 }
 
@@ -41,7 +43,7 @@ export interface MessageQueueComposerProps {
  * messages park in a per-agent queue and are submitted to the agent's Claude
  * TUI one-by-one as soon as it goes idle (see useHive's flush loop).
  */
-export function MessageQueueComposer({ agent }: MessageQueueComposerProps) {
+export function MessageQueueComposer({ agent,chat }: MessageQueueComposerProps) {
   const { t } = useTranslation();
   // The agent menu's Message (0.5.3, F25): open the agent, then put the
   // caret here. A window event rather than a store field, because focus is
@@ -57,6 +59,7 @@ export function MessageQueueComposer({ agent }: MessageQueueComposerProps) {
   }, [agent.id]);
   const rtl = useRtl();
   const queue = useStore((s) => s.messageQueues[agent.id]) ?? EMPTY_QUEUE;
+  const visibleQueue = chat ? queue.filter(m=>m.person) : queue;
   const enqueueMessage = useStore((s) => s.enqueueMessage);
   const withdrawQueuedMessage = useStore((s) => s.withdrawQueuedMessage);
   const releaseQueuedMessage = useStore((s) => s.releaseQueuedMessage);
@@ -234,6 +237,7 @@ export function MessageQueueComposer({ agent }: MessageQueueComposerProps) {
         </div>
       )}
       {/* Header: label, count, status, clear-all */}
+      {(!chat || visibleQueue.length>0) && <>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <span style={{
           fontFamily: 'var(--cth-font-display)',
@@ -246,7 +250,7 @@ export function MessageQueueComposer({ agent }: MessageQueueComposerProps) {
             background: 'var(--cth-cream-200)',
             boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
             fontFamily: 'var(--cth-font-ui)', color: 'var(--cth-ink-900)'
-          }}>{queue.length}</span>
+          }}>{visibleQueue.length}</span>
         )}
         {statusHint && (
           <span
@@ -284,7 +288,7 @@ export function MessageQueueComposer({ agent }: MessageQueueComposerProps) {
             }}
           >{block === 'picker' ? t('queueComposer.closePicker') : t('queueComposer.recoverPrompt')}</button>
         )}
-        {queue.length > 1 && (
+        {queue.length > 1 && queue.length===visibleQueue.length && (
           <button
             onClick={() => clearQueue(agent.id)}
             title={t('queueComposer.clearAllTitle')}
@@ -298,19 +302,20 @@ export function MessageQueueComposer({ agent }: MessageQueueComposerProps) {
         )}
       </div>
 
+      </>}
       {/* Pending list */}
-      {queue.length > 0 && (
+      {visibleQueue.length > 0 && (
         <div style={{
           display: 'flex', flexDirection: 'column', gap: 4,
           maxHeight: 280, overflowY: 'auto'
         }}>
-          {queue.map((m, i) => (
+          {visibleQueue.map((m, i) => (
             <QueuedMessageRow
               key={m.id}
               index={i}
               agentId={agent.id}
               agentName={agent.name}
-              message={m}
+              message={chat ? {...m,text:chatText(m.text)} : m}
               paused={deliveryPaused}
               onSendNow={() => releaseQueuedMessage(agent.id, m.id)}
               onRemove={() => withdrawQueuedMessage(agent.id, m.id)}
@@ -368,7 +373,7 @@ export function MessageQueueComposer({ agent }: MessageQueueComposerProps) {
           onKeyDown={onKey}
           onPaste={onPaste}
           rows={5}
-          placeholder={idle ? t('queueComposer.messagePlaceholder', { name: agent.name }) : t('queueComposer.busyPlaceholder', { name: agent.name })}
+          placeholder={chat || idle ? t('queueComposer.messagePlaceholder', { name: agent.name }) : t('queueComposer.busyPlaceholder', { name: agent.name })}
           style={{
             width: '100%',
             resize: 'vertical',
@@ -450,7 +455,7 @@ function useWakeUnconfirmed(agentId: string): [string[], () => void] {
 }
 
 /** Poll the terminal's screen for a prompt that asks the person (promptOnScreen) while something waits on it. */
-function useTerminalAsking(ptyId: string | undefined, active: boolean): boolean {
+export function useTerminalAsking(ptyId: string | undefined, active: boolean): boolean {
   const [asking, setAsking] = useState(false);
   useEffect(() => {
     if (!ptyId || !active) { setAsking(false); return; }

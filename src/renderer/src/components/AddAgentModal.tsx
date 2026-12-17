@@ -170,7 +170,8 @@ export interface AddAgentModalProps {
 }
 
 export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModalProps) {
-  const { t: tr } = useTranslation();
+  const { t: tr, i18n } = useTranslation();
+  const developer = useStore(s => s.developerMode);
   const rtl = useRtl();
   const kit = useKitOn();
   const addAgent = useStore(s => s.addAgent);
@@ -180,6 +181,16 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
   const enqueuePendingHires = useStore(s => s.enqueuePendingHires);
   const finishPendingHire = useStore(s => s.finishPendingHire);
   const pendingHire = hireQueue.pending[0];
+  const [hireMeta, setHireMeta] = useState<HireManifest | null>(pendingHire);
+  // Always expose imported commands and isolation settings for review before starting.
+  const advanced = developer || !!hireMeta || !!pendingHire;
+  const ko = i18n.language.startsWith('ko');
+  const templates = advanced ? DESCRIPTION_TEMPLATES : [
+    { labelKey: '', description: ko?'하이라이트 선별':'Highlight producer', goal: ko?'원본을 보고 맥락이 살아 있는 쇼츠 후보와 시작 및 종료 시간을 제안해 줘.':'Find self-contained moments in the source and suggest start and end times for each short.' },
+    { labelKey: '', description: ko?'카피라이터':'Copywriter', goal: ko?'원본의 의미를 유지하면서 첫 문장과 제목, 자막을 작성해 줘.':'Write hooks, titles and captions that preserve the meaning of the source.' },
+    { labelKey: '', description: ko?'영상 편집자':'Video editor', goal: ko?'승인된 구간을 세로 쇼츠로 편집하고 자막을 맞춰 줘. 원본은 보존해 줘.':'Edit approved highlights into vertical shorts with timed captions. Preserve the originals.' },
+    { labelKey: '', description: ko?'검수 담당':'Reviewer', goal: ko?'컷, 자막, 오디오와 화면 구도를 검수하고 수정할 위치를 시간과 함께 알려 줘.':'Check cuts, captions, audio and framing. Report any issues with timestamps.' },
+  ];
   const reviewProgress = hireQueueProgress(hireQueue);
 
   const knownCharacter = (c?: string): OfficeCharacterName =>
@@ -221,7 +232,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
   const [nameChosen, setNameChosen] = useState(Boolean(pendingHire?.name));
   const [character, setCharacter] = useState<OfficeCharacterName>(knownCharacter(pendingHire?.character));
   const [accent, setAccent] = useState<AccentColorName>(knownAccent(pendingHire?.accent));
-  const [cwd, setCwd] = useState<string>(config.registeredRepos[0] ?? '');
+  const [cwd, setCwd] = useState<string>((!advanced && config.harnessHome) || config.registeredRepos[0] || '');
   // Local mirror of the registered projects so one added from here shows as a
   // quick-pick immediately (the `config` prop is a snapshot taken at open time).
   const [repos, setRepos] = useState<string[]>(config.registeredRepos);
@@ -232,8 +243,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
   const [command, setCommand] = useState(
     pendingHire ? hireCommand(pendingHire) : buildSpawnCommand(config, initialModel, initialProvider)
   );
-  const [description, setDescription] = useState(pendingHire?.description ?? 'a fresh harness');
-  const [hireMeta, setHireMeta] = useState<HireManifest | null>(pendingHire);
+  const [description, setDescription] = useState(pendingHire?.description ?? (advanced ? 'a fresh harness' : ''));
 
   // Picking a model rebuilds the command; the command field stays editable for
   // power users (it's the source of truth for the actual spawn).
@@ -443,7 +453,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
       name: name.trim(),
       character,
       accent,
-      description: description.trim() || 'a fresh harness',
+      description: description.trim() || (advanced ? 'a fresh harness' : ko ? '팀원' : 'Teammate'),
       cwd,
       goal: goal.trim() || undefined,
       command: command.trim(),
@@ -698,7 +708,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
               {/* LEFT — section index. Capabilities isn't a nav item: it isn't a
                   user field, it rides the imported hire manifest (banner above). */}
               <nav style={{ width: 168, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                {SECTIONS.map((s, i) => {
+                {SECTIONS.filter(s=>advanced || s.key !== 'workspace' || !config.harnessHome).map((s, i) => {
                   const active = section === s.key;
                   return (
                     <button
@@ -722,7 +732,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                         {tr(s.labelKey)}
                       </span>
                       <span style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 11, color: 'var(--cth-ink-500)' }}>
-                        {tr(s.hintKey)}
+                        {advanced ? tr(s.hintKey) : s.key === 'engine' ? (ko?'AI와 모델':'AI and model') : s.key === 'briefing' ? (ko?'역할과 목표':'Role and goals') : tr(s.hintKey)}
                       </span>
                     </button>
                   );
@@ -883,6 +893,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                       )}
                     </Row>
 
+                    {advanced && <>
                     <label style={{ display: 'flex', gap: 8, alignItems: 'center', cursor: resuming ? 'not-allowed' : 'pointer', opacity: resuming ? 0.5 : 1 }}>
                       <WebTick on={resuming ? false : isolate}>
                       <input
@@ -917,6 +928,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                         </span>
                       )}
                     </Row>
+                    </>}
                   </>
                 )}
 
@@ -924,7 +936,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                   <>
                     <Row label={tr('addAgent.provider')}>
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                        {AGENT_PROVIDER_PRESETS.map((p) => {
+                        {AGENT_PROVIDER_PRESETS.filter(p => advanced || p.id === provider || ['claude','codex'].includes(p.id)).map((p) => {
                           const active = provider === p.id;
                           return (
                             <button
@@ -975,7 +987,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                             <button
                               key={m.label}
                               onClick={() => pickModel(m.id)}
-                              title={m.id ?? tr('addAgent.cliDefaultModel')}
+                              title={m.id ?? (developer ? tr('addAgent.cliDefaultModel') : i18n.language.startsWith('ko') ? '기본 모델' : 'Default model')}
                               style={{
                                 padding: '3px 8px 1px',
                                 background: active ? `var(--cth-${accent}-light)` : 'var(--cth-cream-100)',
@@ -986,13 +998,14 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                                 color: 'var(--cth-ink-900)', cursor: 'pointer', border: 'none'
                               }}
                             >
-                              {m.label}
+                              {m.id || advanced ? m.label : ko ? '기본 모델' : 'Default model'}
                             </button>
                           );
                         })}
                       </div>
                     </Row>}
 
+                    {(advanced || provider === 'custom') && <>
                     {/* OSS-model quick-picks (ondev-c) — local + third-party-provider
                         shortlists from the verified catalog. Clicking sets the
                         engine-correct slug (OpenCode `local/<tag>`, Crush/pi
@@ -1076,6 +1089,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                         style={{ ...inputStyle, fontFamily: 'var(--cth-font-mono)' }}
                       />
                     </Row>
+                    </>}
                   </>
                 )}
 
@@ -1083,9 +1097,9 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                   <>
                     <Row label={tr('addAgent.templates')}>
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                        {DESCRIPTION_TEMPLATES.map((t) => (
+                        {templates.map((t) => (
                           <button
-                            key={t.labelKey}
+                            key={t.description}
                             onClick={() => { setDescription(t.description); setGoal(t.goal); }}
                             title={t.goal}
                             style={{
@@ -1096,7 +1110,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                               color: 'var(--cth-ink-900)', cursor: 'pointer', border: 'none'
                             }}
                           >
-                            {tr(t.labelKey)}
+                            {advanced ? tr(t.labelKey) : t.description}
                           </button>
                         ))}
                       </div>
@@ -1106,7 +1120,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                       <input
                         value={description}
                         onChange={(e) => setDescription(e.target.value)}
-                        placeholder={tr('addAgent.descriptionPlaceholder')}
+                        placeholder={advanced ? tr('addAgent.descriptionPlaceholder') : ko?'영상 편집자':'Video editor'}
                         style={inputStyle}
                       />
                     </Row>
@@ -1116,7 +1130,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                         dir={rtl ? 'auto' : undefined}
                         value={goal}
                         onChange={(e) => setGoal(e.target.value)}
-                        placeholder={tr('addAgent.goalPlaceholder')}
+                        placeholder={advanced ? tr('addAgent.goalPlaceholder') : ko?'담당 업무와 편집 기준을 적어 주세요':'Describe the role and editing guidelines'}
                         rows={2}
                         style={{ ...inputStyle, fontFamily: 'var(--cth-font-ui)', resize: 'none' }}
                       />
@@ -1152,6 +1166,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
               </div>
             )}
 
+            {advanced && <>
             {/* Import-hire explainer + AI prompt generator (item 7) */}
             <div style={{
               padding: '8px 10px',
@@ -1203,6 +1218,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
               )}
             </div>
 
+            </>}
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
               <PixelButton
                 variant="secondary"
@@ -1219,7 +1235,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
               )}
               <PixelButton variant="ghost" size="md" onClick={onClose} disabled={busy}>{tr('common.cancel')}</PixelButton>
               <PixelButton variant="primary" size="md" onClick={submit} disabled={busy}>
-                {busy ? tr('addAgent.spawning') : tr('addAgent.spawn')}
+                {busy ? tr('addAgent.spawning') : advanced ? tr('addAgent.spawn') : ko ? '팀원 추가' : 'Add teammate'}
               </PixelButton>
             </div>
           </div>

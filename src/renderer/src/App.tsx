@@ -142,6 +142,7 @@ export function App() {
   useDirectionSync();
   // Let terminals that are ALREADY open follow a language switch too.
   useArabicTerminalSync();
+  const developer = useStore(s => s.developerMode);
   const agent = useStore(selectedAgent);
   const agents = useStore(s => s.agents);
   const agentCount = agents.length;
@@ -443,7 +444,7 @@ export function App() {
         {/* Off the Mac the menu button takes the logo's place. */}
         <WindowMenuButton />
         <strong className="office-brand"><span aria-hidden="true" />Shorts Studio</strong>
-        <span className="office-home" title={config.harnessHome ?? undefined}>{officeName === 'Shorts Studio' ? '' : officeName}</span>
+        <span className="office-home" title={developer ? config.harnessHome ?? undefined : undefined}>{officeName === 'Shorts Studio' ? '' : officeName}</span>
         {/* v0.3.7: the version is no longer inert text. It doubles as the
             update control (check, or open the page of a newer release). */}
         <UpdateBadge />
@@ -459,7 +460,7 @@ export function App() {
         <LimitsChip />
         {leader && !fullscreenAgentId && <div className="office-delivery cth-titlebar-nodrag"><FloorDelivery agent={leader} /></div>}
         <button className="office-hire cth-titlebar-nodrag" onClick={() => setAddAgentOpen(true)}>
-          <LuUserPlus /> {t('agentStrip.addAgent')}
+          <LuUserPlus /> {developer ? t('agentStrip.addAgent') : i18n.language.startsWith('ko') ? '팀원 추가' : 'Add teammate'}
         </button>
         {/* v0.3.4: theme + fullscreen live HERE (top right), not buried in the
             terminal header — and the theme darkens the whole app, terminals
@@ -485,7 +486,7 @@ export function App() {
           <GearGlyph />
         </button>
         {/* Focus mode: the one keystroke way into the fullscreen terminal (Esc leaves it). */}
-        <button
+        {developer && <button
           className="cth-titlebar-nodrag cth-tip"
           onClick={toggleFocusMode}
           data-tip={fullscreenAgentId ? 'Exit focus mode (Esc)' : 'Focus mode'}
@@ -493,7 +494,7 @@ export function App() {
           style={TOP_BUTTON}
         >
           {fullscreenAgentId ? <CollapseGlyph /> : <ExpandGlyph />}
-        </button>
+        </button>}
       </div>
 
       {/* Role-glyph symbol defs, injected once. Cross-file <use> does not
@@ -562,9 +563,9 @@ export function App() {
         />
       )}
 
-      {fullscreenAgentId && <FullscreenTerminal config={config} />}
-      <IdeShortcut />
-      {ideOpen && <IdePanel />}
+      {developer && fullscreenAgentId && <FullscreenTerminal config={config} />}
+      {developer && <IdeShortcut />}
+      {developer && ideOpen && <IdePanel />}
       <TaskDetailOverlay />
 
       {/* THE OVERLAY SLOT. At the app root and outside the floor region on

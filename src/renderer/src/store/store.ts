@@ -235,7 +235,13 @@ export type SidebarTab = 'terminal' | 'history' | 'messages' | 'traces' | 'git';
  *  don't see the "add agent" prompt before Michael has clocked in. */
 export type GodStatus = 'booting' | 'ready' | 'failed';
 
+function initialDeveloperMode(): boolean {
+  try { return localStorage.getItem('office.developer') === '1'; } catch { return false; }
+}
+
 interface State {
+  developerMode: boolean;
+  setDeveloperMode: (enabled: boolean) => void;
   agents: Agent[];
   /** Agents whose terminal was closed — retained + flagged, kept off the active
    *  roster/floor. The hive registry retains them durably; this mirrors them for
@@ -883,6 +889,11 @@ export const useStore = create<State>((set, get) => ({
   selectedId: initialSelectedId,
   feeds: {},
   addAgentOpen: false,
+  developerMode: initialDeveloperMode(),
+  setDeveloperMode: (enabled) => {
+    try { localStorage.setItem('office.developer', enabled ? '1' : '0'); } catch { /* session only */ }
+    set({ developerMode: enabled, ...(!enabled ? { fullscreenAgentId: null, ideOpen: false } : {}) });
+  },
   ccTabRequest: null,
   requestCommandCenterTab: (tab) =>
     set((s) => ({ ccTabRequest: { tab, seq: (s.ccTabRequest?.seq ?? 0) + 1 } })),
@@ -1378,6 +1389,7 @@ export const useStore = create<State>((set, get) => ({
     hireQueue: clearHireQueue(s.hireQueue)
   })),
   setFullscreen: (id) => {
+    if (id && !get().developerMode) return;
     // Entering focus mode makes it the default view; leaving it clears that.
     // Only an explicit toggle writes the preference, so an agent closing under
     // you never silently changes how the app opens next time. Every non-explicit
@@ -1385,13 +1397,15 @@ export const useStore = create<State>((set, get) => ({
     try { window.localStorage.setItem(LS_FOCUS_MODE, id ? '1' : '0'); } catch { /* noop */ }
     set({ fullscreenAgentId: id, prefersFocusMode: !!id });
   },
-  refocusFullscreen: (id) => set({ fullscreenAgentId: id }),
+  refocusFullscreen: (id) => set({ fullscreenAgentId: get().developerMode ? id : null }),
   restoreFocusMode: () =>
     set((s) => {
+      if (!s.developerMode) return s;
       const id = restoreFocus(s.prefersFocusMode, s.fullscreenAgentId, s.agents, s.selectedId);
       return id === s.fullscreenAgentId ? s : { fullscreenAgentId: id };
     }),
   openFileInIde: (absPath, location, root) => {
+    if (absPath && !get().developerMode) return;
     if (!absPath) return;
     const s = get();
     // Resolve the OWNING agent here rather than in each caller: a terminal link
@@ -1406,10 +1420,12 @@ export const useStore = create<State>((set, get) => ({
   // one left behind would silently win over the selection on the next open from
   // a caller that passes nothing.
   setIdeOpen: (open, agentId) => {
+    if (open && !get().developerMode) return;
     // An open for an agent ends a project open; the bare chord keeps it.
     set((x) => ({ ideOpen: open, ideAgentId: open ? (agentId ?? null) : null, ideProjectRoot: open && !agentId ? x.ideProjectRoot : null, ideOpenNonce: open ? x.ideOpenNonce + 1 : x.ideOpenNonce }));
   },
   openProjectInIde: (root) => {
+    if (root && !get().developerMode) return;
     if (!root) return;
     set((x) => ({ ideOpen: true, ideAgentId: null, ideInitialFile: null, ideProjectRoot: root, ideOpenNonce: x.ideOpenNonce + 1 }));
   },

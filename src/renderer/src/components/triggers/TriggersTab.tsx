@@ -1,3 +1,4 @@
+import { useStore } from '@/store/store';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SchedulesSection } from './SchedulesSection';
@@ -18,13 +19,14 @@ import { Muted, Scroll, TriggerCard } from './ui';
  */
 export function TriggersTab() {
   const { t } = useTranslation();
+  const developer = useStore(s=>s.developerMode);
   const [schedulesSummary, setSchedulesSummary] = useState('');
   const [contextSummary, setContextSummary] = useState('');
   const [webhooksSummary, setWebhooksSummary] = useState('');
 
   return (
     <Scroll>
-      <Muted>{t('triggersTab.intro')}</Muted>
+      {developer && <Muted>{t('triggersTab.intro')}</Muted>}
       <div style={{ height: 8 }} />
 
       <TriggerCard
@@ -36,6 +38,7 @@ export function TriggersTab() {
         <SchedulesSection onSummary={setSchedulesSummary} />
       </TriggerCard>
 
+      {developer && <>
       <TriggerCard
         title={t('triggersTab.context')}
         blurb={t('triggersTab.contextBlurb')}
@@ -51,6 +54,7 @@ export function TriggersTab() {
       >
         <WebhooksSection onSummary={setWebhooksSummary} />
       </TriggerCard>
+      </>}
     </Scroll>
   );
 }

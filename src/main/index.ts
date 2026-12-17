@@ -1,6 +1,7 @@
 // First, for its side effect: the office's data folder is registered before any
 // other module here is evaluated (src/core/paths.ts).
 import './electronPaths';
+import { registerOfficeOutputs } from './officeOutputIpc';
 import { registerStudio } from './studioIpc';
 import { AgentDemand } from '../core/agentDemand';
 import { localDemandAllowed } from '../shared/localDemand';
@@ -5266,6 +5267,7 @@ ipcMain.handle('integrations:activity', (evt, key: unknown) => {
   const nameOf = (id: string): string | undefined => reg.agents[id]?.name ?? (id === 'god' && reg.godId ? reg.agents[reg.godId]?.name : undefined);
   return integrationActivity(root ? join(root, 'log.jsonl') : null, key, { nameOf });
 });
+registerOfficeOutputs(() => readConfig().harnessHome, sender => primaryWindow?.webContents === sender);
 registerStudio(sender => {
   const config = readConfig();
   return primaryWindow?.webContents === sender && !config.onboardingComplete && !config.harnessHome;
