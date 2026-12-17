@@ -56,7 +56,7 @@ export function PixelBadge({ status, label, style }: PixelBadgeProps) {
   const key = labelKeyByStatus[status];
   const text = label ?? (key ? t(key) : status);
   return (
-    <span
+    <span data-cth-status={status}
       style={{
         display: 'inline-flex',
         alignItems: 'center',

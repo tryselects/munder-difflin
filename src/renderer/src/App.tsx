@@ -5,14 +5,13 @@ import { startMockLoop, stopMockLoop } from '@/store/mockEvents';
 import type { HarnessConfig } from '@/store/config';
 import { shouldAutoOpenHive } from '@shared/hivePicker';
 import { useHive } from '@/hooks/useHive';
-import { useResolvedGodName } from '@/hooks/useResolvedGodName';
 import { useGodNameSync } from '@/i18n/useGodNameSync';
 import { useDirectionSync } from '@/i18n/useDirection';
 import { useArabicTerminalSync } from '@/terminal/useArabicTerminalSync';
 import { MemoryPanel } from '@/components/MemoryPanel';
-import { AgentDetailPanel } from '@/components/AgentDetailPanel';
-import { CommandCenterPanel } from '@/components/CommandCenterPanel';
-import { AgentStrip } from '@/components/AgentStrip';
+import { OfficeWorkspace } from '@/components/OfficeWorkspace';
+import { FloorDelivery } from '@/components/CommandCenterPanel';
+import { LuUserPlus } from 'react-icons/lu';
 import { AddAgentModal } from '@/components/AddAgentModal';
 import { MichaelBooting } from '@/components/MichaelBooting';
 import { StudioApp } from '@/studio/StudioApp';
@@ -37,7 +36,6 @@ import { INTEGRATIONS_EVENT } from '@/components/integrations/integrationsNav';
 import { PixelPanel } from '@/components/PixelPanel';
 import { PixelButton } from '@/components/PixelButton';
 import { Icon } from '@/components/Icon';
-import { SidebarSplitter } from '@/components/SidebarSplitter';
 import { acquireTerminal, answerTerminalProbe, notifyThemeChangeAll } from '@/components/terminalPool';
 import { markHiveOpen } from '@/components/crashReload';
 import { FullscreenTerminal } from '@/components/FullscreenTerminal';
@@ -45,8 +43,7 @@ import { TaskDetailOverlay } from '@/components/TaskDetailOverlay';
 import { IdePanel } from '@/ide/IdePanel';
 import { IdeShortcut } from '@/ide/IdeShortcut';
 import { AppOverlaySlot } from '@/components/AppSlots';
-import brandLogo from '@brand/logo.png?url';
-import { OWN_FRAME, windowBarRef } from '@/design/windowChrome';
+import { windowBarRef } from '@/design/windowChrome';
 import { WindowMenuButton } from '@/components/WindowMenuButton';
 
 /* The office floor is the ONLY owner of the app's Pixi/WebGL context. Loaded
@@ -148,7 +145,8 @@ export function App() {
   const agent = useStore(selectedAgent);
   const agents = useStore(s => s.agents);
   const agentCount = agents.length;
-  const bootingGodName = useResolvedGodName();
+  const leader = agents.find(a => a.isGod);
+  const { t, i18n } = useTranslation();
   const addAgentOpen = useStore(s => s.addAgentOpen);
   const setAddAgentOpen = useStore(s => s.setAddAgentOpen);
   const clearPendingHires = useStore(s => s.clearPendingHires);
@@ -401,8 +399,8 @@ export function App() {
   }
 
   if (!config.onboardingComplete) {
-    if (!config.harnessHome && !classic) return <StudioApp onClassic={() => setClassic(true)} />;
-    return <OnboardingWizard onComplete={(next) => { setConfig(next); setHiveOpened(true); }} />;
+    if (new URLSearchParams(location.search).has('legacyStudio') && !config.harnessHome && !classic) return <StudioApp onClassic={() => setClassic(true)} />;
+    return <div className="office-shell office-setup"><OnboardingWizard onComplete={(next) => { setConfig(next); setHiveOpened(true); }} /></div>;
   }
 
   // Launch-time hive picker: on reopen, let the user open their current hive,
@@ -410,11 +408,12 @@ export function App() {
   // right after a switch-relaunch (see hiveOpened init), and on every launch when
   // openLastHiveOnLaunch is set (see the initial config load).
   if (!hiveOpened) {
-    return <HivePicker config={config} onOpenCurrent={() => setHiveOpened(true)} />;
+    return <div className="office-shell office-setup"><HivePicker config={config} onOpenCurrent={() => setHiveOpened(true)} /></div>;
   }
 
+  const officeName = config.harnessHome?.split(/[\\/]/).filter(Boolean).pop();
   return (
-    <div style={{
+    <div className="office-shell" style={{
       display: 'flex', flexDirection: 'column',
       width: '100vw', height: '100vh',
       overflow: 'hidden'
@@ -427,12 +426,12 @@ export function App() {
       <BootOverlay onboardingComplete={config.onboardingComplete === true} />
       <div
         ref={windowBarRef}
-        className="cth-titlebar-drag cth-window-bar cth-window-bar-flat"
+        className="office-header cth-titlebar-drag cth-window-bar cth-window-bar-flat"
         data-window-bar-color="var(--cth-cream-200)"
         style={{
-          height: 36, minHeight: 36,
-          background: 'linear-gradient(180deg, var(--cth-cream-100) 0%, var(--cth-cream-200) 100%)',
-          borderBottom: '1px solid var(--cth-ink-300)',
+          height: 56, minHeight: 56,
+          background: 'var(--cth-cream-100)',
+          borderBottom: '1px solid var(--cth-ink-100)',
           display: 'flex',
           alignItems: 'center',
           paddingLeft: 96,
@@ -443,26 +442,25 @@ export function App() {
       >
         {/* Off the Mac the menu button takes the logo's place. */}
         <WindowMenuButton />
-        {!OWN_FRAME && (
-          <img
-            src={brandLogo}
-            alt="Munder Difflin"
-            style={{ height: 20, width: 'auto', display: 'block' }}
-          />
-        )}
+        <strong className="office-brand"><span aria-hidden="true" />Shorts Studio</strong>
+        <span className="office-home" title={config.harnessHome ?? undefined}>{officeName === 'Shorts Studio' ? '' : officeName}</span>
         {/* v0.3.7: the version is no longer inert text. It doubles as the
             update control (check, or open the page of a newer release). */}
         <UpdateBadge />
-        <span style={{
-          fontFamily: 'var(--cth-font-ui)',
-          fontSize: 13,
-          color: 'var(--cth-ink-500)'
-        }}>
-          {config.autoMode ? 'auto mode on' : 'auto mode off'}
-        </span>
+        <button className="cth-titlebar-nodrag office-permission"
+          title={t(config.autoMode ? 'settings.autonomy.autoOn' : 'settings.autonomy.autoOff')}
+          onClick={() => { setSettingsSection('Autonomy & Budgets'); setSettingsOpen(true); }}>
+          {i18n.language.startsWith('ko')
+            ? (config.autoMode ? '도구 자동 승인' : '도구 사용 전 확인')
+            : (config.autoMode ? 'Auto-approve tools' : 'Ask before tools')}
+        </button>
         {/* Usage limits: 28 px to match the buttons beside it. It takes the
             right hand push. */}
         <LimitsChip />
+        {leader && !fullscreenAgentId && <div className="office-delivery cth-titlebar-nodrag"><FloorDelivery agent={leader} /></div>}
+        <button className="office-hire cth-titlebar-nodrag" onClick={() => setAddAgentOpen(true)}>
+          <LuUserPlus /> {t('agentStrip.addAgent')}
+        </button>
         {/* v0.3.4: theme + fullscreen live HERE (top right), not buried in the
             terminal header — and the theme darkens the whole app, terminals
             included (design/theme.ts + tokens.css dark block). */}
@@ -503,16 +501,8 @@ export function App() {
           renderer, so the sprite has to live in the document. */}
       <GlyphSprite />
 
-      {/* The office is a room: floor, splitter, detail panel, agent strip along
-          the bottom, and the strip is at the bottom because it mirrors the floor
-          above it. */}
-      <div style={{
-        flex: 1, minHeight: 0,
-        display: 'flex',
-        padding: 16,
-        gap: 0
-      }}>
-        <div style={{ flex: 1, minHeight: 0, minWidth: 0, position: 'relative' }}>
+      <OfficeWorkspace config={config} agent={agent} width={sidebarWidth} viewport={vpWidth} resize={setSidebarWidth}>
+        <div className="office-floor">
           <Suspense fallback={<div style={{ width: '100%', height: '100%', background: 'var(--cth-cream-50)' }} />}>
             <OfficeFloor />
           </Suspense>
@@ -542,59 +532,7 @@ export function App() {
           )}
         </div>
 
-        <SidebarSplitter
-          width={sidebarWidth}
-          onChange={setSidebarWidth}
-          viewportWidth={vpWidth}
-        />
-
-        <div style={{
-          width: sidebarWidth, flexShrink: 0,
-          minHeight: 0, display: 'flex', flexDirection: 'column'
-        }}>
-          {agent ? (
-            // Michael gets the full Command Center instead of the plain panel.
-            agent.isGod ? <CommandCenterPanel agent={agent} /> : <AgentDetailPanel agent={agent} />
-          ) : godStatus === 'booting' ? (
-            <PixelPanel variant="default" noPadding style={{
-              padding: 16, height: '100%',
-              display: 'flex', flexDirection: 'column',
-              justifyContent: 'center', alignItems: 'center', gap: 12
-            }}>
-              <div style={{
-                fontFamily: 'var(--cth-font-display)', fontSize: 10, lineHeight: '14px',
-                color: 'var(--cth-ink-500)'
-              }}>WAKING THE FLOOR</div>
-              <p style={{ margin: 0, fontSize: 13, textAlign: 'center', color: 'var(--cth-ink-700)' }}>
-                {bootingGodName} is clocking in.<br />
-                The terminal will land here once he's seated.
-              </p>
-            </PixelPanel>
-          ) : (
-            <PixelPanel variant="default" noPadding style={{
-              padding: 16, height: '100%',
-              display: 'flex', flexDirection: 'column',
-              justifyContent: 'center', alignItems: 'center', gap: 12
-            }}>
-              <div style={{
-                fontFamily: 'var(--cth-font-display)', fontSize: 10, lineHeight: '14px',
-                color: 'var(--cth-ink-500)'
-              }}>NO AGENT SELECTED</div>
-              <p style={{ margin: 0, fontSize: 13, textAlign: 'center', color: 'var(--cth-ink-700)' }}>
-                Spawn an agent from the strip below.<br />
-                The terminal and command bar will land here.
-              </p>
-              <PixelButton variant="secondary" size="md" onClick={() => setAddAgentOpen(true)}>
-                <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-                  <Icon name="plus" /> add agent
-                </span>
-              </PixelButton>
-            </PixelPanel>
-          )}
-        </div>
-      </div>
-
-      <AgentStrip config={config} />
+      </OfficeWorkspace>
 
       {addAgentOpen && (
         <AddAgentModal

@@ -326,9 +326,10 @@ const StripEntry = memo(function StripEntry({
       <AgentCard
         draggable
         name={agent.name}
+        description={agent.description}
         character={agent.character}
         accent={agent.accent}
-        status={agent.status}
+        status={agent.sleeping && !agent.exit ? 'sleeping' : agent.status}
         ptyId={agent.ptyId}
         project={agent.project}
         action={agent.action}
@@ -364,7 +365,7 @@ const StripEntry = memo(function StripEntry({
         if (!rect) return null;
         const width = 280;
         const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
-        const bottom = Math.max(8, window.innerHeight - rect.top + 8);
+        const bottom = Math.min(window.innerHeight - 190, Math.max(8, window.innerHeight - rect.top + 8));
         return (
           <>
             {/* click-away backdrop */}

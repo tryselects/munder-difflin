@@ -85,6 +85,7 @@ export function PixelButton({
 
   return (
     <button
+      data-cth-button={variant}
       title={title}
       {...dataAttrs}
       onClick={disabled ? undefined : onClick}

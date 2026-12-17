@@ -55,7 +55,7 @@ export function PixelPanel({
   }
 
   return (
-    <div className={className} style={baseStyle}>
+    <div data-cth-panel={variant} className={className} style={baseStyle}>
       {title && (
         <div
           style={{

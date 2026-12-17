@@ -1,0 +1,304 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import {
+  LuActivity,
+  LuBookOpen,
+  LuBrain,
+  LuChevronRight,
+  LuHistory,
+  LuHouse,
+  LuListTodo,
+  LuMessageCircleQuestion,
+  LuMonitor,
+  LuNetwork,
+  LuSearch,
+  LuSettings2,
+  LuSquareTerminal,
+  LuUsers,
+  LuX,
+  LuZap,
+  LuCode,
+  LuPanelLeft,
+} from 'react-icons/lu';
+import { triggerHistoryVisible, useStore, type Agent } from '@/store/store';
+import { useTaskLedger } from '@/store/taskLedger';
+import type { HarnessConfig } from '@/store/config';
+import { waitsOnHuman } from './TasksKanban';
+import { ActivityTab, CommandCenterPanel, TABS, type CCTab } from './CommandCenterPanel';
+import { AgentDetailPanel } from './AgentDetailPanel';
+import { AgentStrip } from './AgentStrip';
+import { SidebarSplitter } from './SidebarSplitter';
+import './officeWorkspace.css';
+
+const icons = {
+  office: LuHouse,
+  floor: LuMonitor,
+  tasks: LuListTodo,
+  human: LuMessageCircleQuestion,
+  activity: LuActivity,
+  memory: LuBrain,
+  skills: LuBookOpen,
+  triggers: LuZap,
+  graph: LuNetwork,
+  'trigger-history': LuHistory,
+  workers: LuUsers,
+  terminal: LuSquareTerminal,
+};
+const primary: CCTab[] = ['floor', 'tasks', 'human', 'activity'];
+const tools: CCTab[] = ['memory', 'skills', 'triggers', 'graph', 'trigger-history', 'workers', 'terminal'];
+
+function home() {
+  useStore.setState({ agentPaneOpen: false, ccTabRequest: null });
+}
+function navigate(page: CCTab) {
+  const state = useStore.getState();
+  const leader = state.agents.find((a) => a.isGod);
+  if (!leader) return;
+  state.select(leader.id);
+  state.requestCommandCenterTab(page);
+}
+
+interface Props {
+  config: HarnessConfig;
+  agent?: Agent;
+  width: number;
+  viewport: number;
+  resize: (width: number) => void;
+  children: ReactNode;
+}
+
+/** A layout for the Classic floor. Keep the Pixi scene and AgentStrip mounted:
+ * they own the floor interactions and session restore respectively. */
+export function OfficeWorkspace({ config, agent, width, viewport, resize, children }: Props) {
+  const { t, i18n } = useTranslation();
+  const label = (en: string, ko: string) => (i18n.language.startsWith('ko') ? ko : en);
+  const agents = useStore((s) => s.agents);
+  const leader = agents.find((a) => a.isGod);
+  const ready = useStore((s) => s.godStatus) === 'ready';
+  const details = useStore((s) => s.agentPaneOpen);
+  const request = useStore((s) => s.ccTabRequest);
+  const history = useStore(triggerHistoryVisible);
+  const { tasks } = useTaskLedger(5000);
+  const waiting = tasks?.filter(waitsOnHuman).length ?? 0;
+  const busy = agents.filter(
+    (a) => !a.exit && !a.sleeping && ['working', 'thinking', 'compacting'].includes(a.status),
+  ).length;
+  const [query, setQuery] = useState('');
+  const [collapsed, collapse] = useState(viewport < 1060);
+  const search = useRef<HTMLInputElement>(null);
+  const matches = (s: string) => s.toLowerCase().includes(query.trim().toLowerCase());
+  const visible = TABS.filter((d) => d.key !== 'trigger-history' || history);
+  const current = visible.find((d) => d.key === request?.tab);
+  const page = leader && agent?.isGod ? (current?.key ?? (details ? 'terminal' : undefined)) : undefined;
+  const employee = !page && details && agent && !agent.isGod ? agent : null;
+
+  useEffect(() => {
+    const find = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'k' || e.defaultPrevented) return;
+      const state = useStore.getState();
+      if (
+        state.fullscreenAgentId ||
+        state.ideOpen ||
+        state.addAgentOpen ||
+        state.taskDetailId ||
+        document.querySelector('[role="dialog"],dialog[open]') ||
+        (e.target as HTMLElement)?.closest('input,textarea,[contenteditable="true"],.xterm')
+      )
+        return;
+      e.preventDefault();
+      collapse(false);
+      requestAnimationFrame(() => search.current?.focus());
+    };
+    window.addEventListener('keydown', find);
+    return () => window.removeEventListener('keydown', find);
+  }, []);
+  const item = (key: CCTab) => {
+    const def = visible.find((d) => d.key === key);
+    if (!def) return null;
+    const text = t(def.labelKey);
+    if (!matches(text) && !matches(key)) return null;
+    const Icon = icons[key];
+    return (
+      <button
+        key={key}
+        data-page={key}
+        title={text}
+        disabled={!leader}
+        aria-current={page === key ? 'page' : undefined}
+        onClick={() => {
+          setQuery('');
+          navigate(key);
+        }}
+      >
+        <Icon />
+        <span>{text}</span>
+        {key === 'human' && waiting > 0 && <b>{waiting}</b>}
+      </button>
+    );
+  };
+  const rail = collapsed ? 58 : Math.min(224, Math.max(174, viewport * 0.16));
+  const side = Math.min(width, Math.max(320, viewport - rail - 390));
+  const settings = label('Settings', '설정');
+  return (
+    <div className="office-layout">
+      <nav className={'office-nav' + (collapsed ? ' folded' : '')} style={{ width: rail }}>
+        <div className="office-nav-head">
+          <button
+            title={label('Toggle sidebar', '메뉴 접기 / 펼치기')}
+            onClick={() => {
+              collapse(!collapsed);
+              setQuery('');
+            }}
+          >
+            <LuPanelLeft />
+          </button>
+          {!collapsed && <strong>{label('Workspace', '워크스페이스')}</strong>}
+        </div>
+        {!collapsed && (
+          <label className="office-search">
+            <LuSearch />
+            <input
+              ref={search}
+              value={query}
+              placeholder={label('Search', '검색')}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  setQuery('');
+                  e.currentTarget.blur();
+                }
+              }}
+            />
+            {query ? (
+              <button onClick={() => setQuery('')} aria-label={label('Clear', '지우기')}>
+                <LuX />
+              </button>
+            ) : (
+              <kbd>{navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'} K</kbd>
+            )}
+          </label>
+        )}
+        <div className="office-links">
+          <button
+            title="Office"
+            data-page="office"
+            aria-current={!page ? 'page' : undefined}
+            onClick={() => {
+              setQuery('');
+              home();
+            }}
+          >
+            <LuHouse />
+            <span>Office</span>
+          </button>
+          {primary.map(item)}
+          {query &&
+            agents
+              .filter((a) => matches(a.name))
+              .map((a) => (
+                <button
+                  key={a.id}
+                  onClick={() => {
+                    useStore.getState().select(a.id);
+                    setQuery('');
+                  }}
+                >
+                  <LuUsers />
+                  <span>{a.name}</span>
+                </button>
+              ))}
+          <h4>{label('Tools', '도구')}</h4>
+          {tools.map(item)}
+          {matches('IDE') && (
+            <button title="IDE" onClick={() => useStore.getState().setIdeOpen(true, agent?.id)}>
+              <LuCode />
+              <span>IDE</span>
+            </button>
+          )}
+        </div>
+        <button title={settings} onClick={() => window.dispatchEvent(new CustomEvent('cth:open-settings'))}>
+          <LuSettings2 />
+          <span>{settings}</span>
+        </button>
+      </nav>
+
+      <div className="office-main">
+        <div
+          className="office-overview"
+          aria-hidden={!!page}
+          style={{ visibility: page ? 'hidden' : 'visible' }}
+        >
+          <div className="office-caption">
+            <LuHouse />
+            <strong>Office</strong>
+            {leader && ready && !leader.exit && <span>Live</span>}
+            <button disabled={!leader} onClick={() => navigate('floor')}>
+              {label('Dispatch', '업무 지시')} <LuChevronRight />
+            </button>
+          </div>
+          {children}
+          {!page && (
+            <section className="office-recent">
+              <div>
+                <strong>{label('Recent activity', '최근 활동')}</strong>
+                <button disabled={!leader} onClick={() => navigate('activity')}>
+                  {label('View all', '전체 보기')} <LuChevronRight />
+                </button>
+              </div>
+              <ActivityTab preview />
+            </section>
+          )}
+        </div>
+        {page && leader && (
+          <section className="office-command" data-active={page}>
+            <CommandCenterPanel agent={leader} workspaceTab={page} />
+          </section>
+        )}
+      </div>
+      <SidebarSplitter
+        width={side}
+        onChange={resize}
+        viewportWidth={viewport - rail}
+        max={viewport - rail - 390}
+      />
+      <aside className="office-right" style={{ width: side }}>
+        {employee && (
+          <div className="office-detail">
+            <button onClick={home}>
+              <LuX />
+              {label('Team monitor', '팀 모니터')}
+            </button>
+            <AgentDetailPanel key={employee.id} agent={employee} />
+          </div>
+        )}
+        <div className="office-roster" hidden={!!employee}>
+          <div className="office-caption">
+            <strong>{label('Team monitor', '팀 모니터')}</strong>
+            <button
+              disabled={!leader}
+              title={t('commandCenter.tabs.floor')}
+              onClick={() => navigate('floor')}
+            >
+              <LuSettings2 />
+            </button>
+          </div>
+          <div className="office-summary">
+            <div>
+              <b>{agents.length}</b>
+              {label('Team', '전체 팀원')}
+            </div>
+            <button disabled={!leader} onClick={() => navigate('floor')}>
+              <b>{busy}</b>
+              {label('Working', '작업 중')}
+            </button>
+            <button disabled={!leader} onClick={() => navigate('human')}>
+              <b>{waiting}</b>
+              {label('Ask me', '답변 대기')}
+            </button>
+          </div>
+          <AgentStrip config={config} />
+        </div>
+      </aside>
+    </div>
+  );
+}

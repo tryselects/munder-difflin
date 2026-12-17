@@ -247,6 +247,8 @@ interface State {
    *  registry entry reattach by themselves. God/assistant are excluded (they
    *  auto-respawn). */
   restorableAgents: Agent[];
+  /** Show the selected employee after an explicit click, not during session restore. */
+  agentPaneOpen: boolean;
   selectedId: string | null;
   feeds: Record<string, string[]>;
   addAgentOpen: boolean;
@@ -810,7 +812,7 @@ const initialSidebarWidth = (() => {
     const n = v ? parseInt(v, 10) : NaN;
     if (!Number.isNaN(n) && n >= 320 && n <= 1200) return n;
   } catch { /* noop */ }
-  return 420;
+  return typeof window === 'undefined' ? 420 : Math.max(320, Math.min(420, Math.round((window.innerWidth || 1440) * 0.26)));
 })();
 const initialSidebarTab: SidebarTab = (() => {
   try {
@@ -877,6 +879,7 @@ export const useStore = create<State>((set, get) => ({
   agents: initialAgents,
   archivedAgents: initialArchivedAgents,
   restorableAgents: initialRestorableAgents,
+  agentPaneOpen: false,
   selectedId: initialSelectedId,
   feeds: {},
   addAgentOpen: false,
@@ -902,7 +905,7 @@ export const useStore = create<State>((set, get) => ({
   bumpToolCount: (id) =>
     set((s) => ({ toolCounts: { ...s.toolCounts, [id]: (s.toolCounts[id] ?? 0) + 1 } })),
   setGodStatus: (status) => set({ godStatus: status }),
-  select: (id) => set((s) => { persistAgents(s.agents, id); return { selectedId: id, ccTabRequest: null }; }),
+  select: (id) => set((s) => { persistAgents(s.agents, id); return { selectedId: id, agentPaneOpen: true, ccTabRequest: null }; }),
   updateAgent: (id, patch) =>
     set((s) => {
       const agents = s.agents.map(a => a.id === id ? { ...a, ...patch } : a);

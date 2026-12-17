@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import { PixelPanel } from './PixelPanel';
 import { PixelBadge, labelKeyByStatus, StatusKind } from './PixelBadge';
 import { useHasTerminalDraft } from './terminalPool';
-import { SpritePortrait } from './SpritePortrait';
 import { RealtimeMichaelToggle } from './RealtimeMichaelToggle';
 import { CostHud } from '@/realtime/CostHud';
 import { AccentColorName } from '@/design/tokens';
@@ -20,6 +19,7 @@ import { ContextGauge, contextPercent, percentColor, segmentsOf } from './agentR
 
 export interface AgentCardProps {
   name: string;
+  description?: string;
   character: OfficeCharacterName;
   accent: AccentColorName;
   status: StatusKind;
@@ -84,12 +84,12 @@ export const CARD_H = 92;
  * lemon-light with a lemon border and stands proud of the row, as before.
  */
 export function AgentCard({
-  name, character, accent, status, ptyId, project, action, progress = 0,
+  name, description, character, accent, status, ptyId, project, action, progress = 0,
   contextTokens, contextLimit, selected, isGod, onClick, onRename,
   doingCount = 0, onTaskNoteClick, draggable,
   provider, model, ticketId, ticketTitle, lastTs, exit, onHold, onContextMenu, editRequest
 }: AgentCardProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [hover, setHover] = useState(false);
   const typing = useHasTerminalDraft(ptyId);
 
@@ -157,20 +157,20 @@ export function AgentCard({
       >
         <div style={{ display: 'flex', gap: 8, height: '100%' }}>
           {/* Portrait tile — vertically centred so the card reads calm and even. */}
-          <div style={{
+          <div className="office-portrait" style={{
             width: 36, height: 56, alignSelf: 'center',
             background: isGod ? 'var(--cth-paper-100)' : `var(--cth-${accent}-light)`,
             boxShadow: `inset 0 0 0 1px var(--cth-ink-${isGod ? '300' : '100'})`,
             display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
             flexShrink: 0
           }}>
-            <SpritePortrait character={character} size={36} />
+            <strong className="office-initial" data-character={character}>{Array.from(name)[0]?.toUpperCase()}</strong>
           </div>
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
             {/* Line 1: name, BOSS, 1:1, the status chip. */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, height: 14 }}>
+            <div className="office-name" style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, height: 14 }}>
               {onRename ? (
-                <AgentNameEditor name={name} onCommit={onRename} uppercase fontSize={8} editRequest={editRequest} pencil={false} />
+                <AgentNameEditor name={name} onCommit={onRename} fontSize={14} editRequest={editRequest} pencil={false} />
               ) : (
                 <span style={{
                   fontFamily: 'var(--cth-font-display)', fontSize: 8, lineHeight: '13px',
@@ -178,6 +178,7 @@ export function AgentCard({
                   whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
                 }}>{name.toUpperCase()}</span>
               )}
+              {!isGod && description && <span className="office-role" title={description}>{description.split(' · ')[0]}</span>}
               {isGod && (
                 <span data-boss style={{
                   fontFamily: 'var(--cth-font-display)', fontSize: 7, lineHeight: '11px',
@@ -197,7 +198,9 @@ export function AgentCard({
               {/* The chip at card scale: the orchestrator's row holds NAME, BOSS
                   and the chip in 176px, and the chip's default padding took
                   the name down to "MICHA…". Same chip, tighter box. */}
-              <PixelBadge status={typing ? 'typing' : status} style={{ flexShrink: 0, marginLeft: 'auto', padding: '1px 5px 0', gap: 4, fontSize: 10.5, lineHeight: '14px' }} />
+              <PixelBadge status={typing ? 'typing' : status}
+                label={!typing && status === 'sleeping' && i18n.language.startsWith('ko') ? '절전 중' : undefined}
+                style={{ flexShrink: 0, marginLeft: 'auto', padding: '1px 5px 0', gap: 4, fontSize: 10.5, lineHeight: '14px' }} />
             </div>
             {/* Line 2: engine tile, model, context percent. */}
             <div data-engine-line style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, height: 14, fontSize: 10.5, color: 'var(--cth-ink-500)' }}>
@@ -225,7 +228,9 @@ export function AgentCard({
                   style={{ flexShrink: 0, fontFamily: 'var(--cth-font-mono, ui-monospace, Menlo, monospace)', fontSize: 10, color: 'var(--cth-ink-500)', cursor: onTaskNoteClick ? 'pointer' : undefined }}
                 >{ticketId}</span>
               )}
-              <span style={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{liveText}</span>
+              <span style={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{!exit && status === 'sleeping' && !ticketTitle && description
+                ? description.split(' · ').slice(1).join(' · ') || (i18n.language.startsWith('ko') ? '업무 대기 중' : 'Awaiting work')
+                : liveText}</span>
               {!exit && <Ago ts={lastTs} style={{ fontSize: 10 }} />}
             </div>
             {/* God: voice on its own compact row, above the gauge as before. */}

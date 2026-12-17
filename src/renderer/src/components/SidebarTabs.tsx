@@ -23,7 +23,7 @@ export interface SidebarTabsProps {
 export function SidebarTabs({ current, accent, onChange }: SidebarTabsProps) {
   const { t } = useTranslation();
   return (
-    <div style={{
+    <div className="agent-tabs" style={{
       display: 'flex',
       gap: 0,
       background: 'var(--cth-cream-200)',
@@ -35,6 +35,7 @@ export function SidebarTabs({ current, accent, onChange }: SidebarTabsProps) {
         return (
           <button
             key={tab.key}
+            aria-pressed={active}
             onClick={() => onChange(tab.key)}
             style={{
               flex: 1,

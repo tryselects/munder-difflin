@@ -205,6 +205,10 @@ const rendererUrl = devRendererUrl(app.isPackaged, process.env);
 // stray env var can never move real data.
 if (!app.isPackaged && process.env.MD_USER_DATA) {
   app.setPath('userData', process.env.MD_USER_DATA);
+} else if (!app.isPackaged && process.argv.includes('--office')) {
+  const officeProfile = join(app.getPath('appData'), 'munder-difflin-office');
+  mkdirSync(officeProfile, { recursive: true });
+  app.setPath('userData', officeProfile);
 } else if (!app.isPackaged && process.argv.includes('--studio')) {
   const studioProfile = join(app.getPath('appData'), 'munder-difflin-fork');
   mkdirSync(studioProfile, { recursive: true });
@@ -4419,7 +4423,8 @@ function createWindow(opts: { floor?: boolean } = {}): BrowserWindow {
   if (rendererUrl) {
     win.loadURL(rendererUrl);
   } else {
-    win.loadFile(join(__dirname, '../renderer/index.html'));
+    win.loadFile(join(__dirname, '../renderer/index.html'),
+      !app.isPackaged && process.argv.includes('--studio') ? { query: { legacyStudio: '1' } } : undefined);
   }
 
   win.on('closed', () => {

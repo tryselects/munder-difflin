@@ -201,7 +201,7 @@ export function AskMeTab() {
         const answer = askAnswerState(open, note, picks[t.id]);
         const label = askButtonLabel(translate, answer, note);
         return (
-          <div key={t.id} style={{
+          <div key={t.id} className="office-question" style={{
             background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
             display: 'flex', flexDirection: 'column'
           }}>

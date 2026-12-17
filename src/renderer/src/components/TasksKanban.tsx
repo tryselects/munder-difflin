@@ -257,15 +257,16 @@ export function TasksKanban() {
         {COLUMNS.map((col) => {
           const cards = tasks.filter((t) => t.status === col.key);
           return (
-            <div key={col.key} style={{
+            <div key={col.key} className="office-column" style={{
               flex: '1 1 0', minWidth: 170, display: 'flex', flexDirection: 'column',
               background: 'var(--cth-cream-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
             }}>
-              <div style={{
+              <div className="office-status" style={{
                 display: 'flex', alignItems: 'center', gap: 6, padding: '5px 8px 4px',
-                background: col.accent, boxShadow: 'inset 0 -1px 0 var(--cth-ink-900)',
+                background: 'var(--cth-cream-200)',
                 fontFamily: 'var(--cth-font-display)', fontSize: 9, color: 'var(--cth-ink-900)'
               }}>
+                <span aria-hidden style={{ width: 8, height: 8, borderRadius: 8, background: col.accent }} />
                 {t(col.labelKey)}
                 <span style={{ marginLeft: 'auto', fontSize: 11, fontFamily: 'var(--cth-font-ui)' }}>{cards.length}</span>
               </div>
@@ -309,6 +310,7 @@ function TaskCard({ task, accent, assigneeName, onOpen, onDismiss }: {
   return (
     <div style={{ position: 'relative', display: 'flex' }}>
       <button
+        className="office-ticket"
         onClick={onOpen}
         title={t('kanban.openTaskDetails')}
         style={{

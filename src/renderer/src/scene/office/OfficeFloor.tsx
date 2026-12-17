@@ -1485,7 +1485,9 @@ export function OfficeFloor({ studio }: { studio?: 'arrive' | 'restore' } = {}) 
           frames,
           seatTile,
           seatDirection: facingForSeat(seatTile),
-          spawnTile: agent.isGod || studio === 'restore' ? seatTile : entrance, // captain starts at the reserved chair; others walk in
+          // Restored sleeping workers may never take a step. Give each its own
+          // hit target instead of stacking the entire roster at the entrance.
+          spawnTile: agent.isGod || agent.sleeping || studio === 'restore' ? seatTile : entrance,
           glowColor: colors.accent[agent.accent] ?? hexToNumber(member.shirt),
           onClick: (id) => useStore.getState().select(id),
           bubbleArea: theme.art,
@@ -1612,6 +1614,11 @@ export function OfficeFloor({ studio }: { studio?: 'arrive' | 'restore' } = {}) 
         // (its live `action`, e.g. "edit App.tsx"). Working → sit at the desk;
         // blocked → walk to the door and flash "!"; done/idle → wander.
         switch (agent.status) {
+          case 'sleeping':
+            c.setStatusGlyph('none');
+            c.sitAtDesk(false);
+            c.hideThought();
+            break;
           case 'working':
           case 'thinking':
             c.setStatusGlyph('none');

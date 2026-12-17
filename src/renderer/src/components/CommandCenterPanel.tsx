@@ -39,7 +39,7 @@ import { applyFloorDelivery } from './floorDelivery';
 // Both the AskMe (#human) tab and the Triggers tab live here. Triggers replaced
 // the old Schedules tab: schedules are now one of four trigger types, and the
 // whole surface lives in ./triggers (see src/shared/triggers.ts for the contract).
-type CCTab = 'terminal' | 'floor' | 'tasks' | 'human' | 'triggers' | 'trigger-history'
+export type CCTab = 'terminal' | 'floor' | 'tasks' | 'human' | 'triggers' | 'trigger-history'
   | 'memory' | 'graph' | 'activity' | 'skills' | 'workers';
 
 /** A GitHub issue as returned by `window.cth.githubIssues` (labels/assignees flattened). */
@@ -53,7 +53,7 @@ interface GHIssue {
 }
 
 /** Canonical tab order. Not every entry is always shown — see `visibleTabs`. */
-const TABS: { key: CCTab; labelKey: string; icon: Parameters<typeof Icon>[0]['name'] }[] = [
+export const TABS: { key: CCTab; labelKey: string; icon: Parameters<typeof Icon>[0]['name'] }[] = [
   { key: 'terminal', labelKey: 'commandCenter.tabs.terminal', icon: 'terminal' },
   { key: 'floor', labelKey: 'commandCenter.tabs.floor', icon: 'mcp' },
   { key: 'tasks', labelKey: 'commandCenter.tabs.tasks', icon: 'check' },
@@ -71,9 +71,12 @@ const TABS: { key: CCTab; labelKey: string; icon: Parameters<typeof Icon>[0]['na
  *  and renders the real terminal. The docked instance renders the "open in
  *  fullscreen" placeholder instead — two live xterms on one pty fight over its
  *  cols/rows and corrupt the display. */
-export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent; fullscreen?: boolean }) {
+export function CommandCenterPanel({ agent, fullscreen = false, workspaceTab }: { agent: Agent; fullscreen?: boolean; workspaceTab?: CCTab }) {
   const { t } = useTranslation();
-  const [tab, setTab] = useState<CCTab>('terminal');
+  const [localTab, setLocalTab] = useState<CCTab>('terminal');
+  const tab = workspaceTab ?? localTab;
+  const setTab = workspaceTab ? useStore.getState().requestCommandCenterTab : setLocalTab;
+  const heading = TABS.find(item => item.key === workspaceTab);
   // The trigger-history ledger has nothing to say until an outside party can
   // reach us, so its tab appears only once an org key or a webhook exists. This
   // is the first config-gated tab in the panel: TABS stays the canonical order
@@ -92,7 +95,7 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
   // if it was already requested.
   const ccTabRequest = useStore((s) => s.ccTabRequest);
   useEffect(() => {
-    if (!ccTabRequest) return;
+    if (!ccTabRequest || workspaceTab) return;
     const key = ccTabRequest.tab as CCTab;
     if (!TABS.some((t) => t.key === key)) return;
     // Read the gate live rather than depending on it — as a dependency it would
@@ -117,27 +120,6 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
   const onPtyStream = usePtyParser(agent.id);
   // True only for the DOCKED panel while the overlay holds this agent.
   const isFullscreenedHere = fullscreenAgentId === agent.id && !fullscreen;
-  // v0.3.4: ONE floor-wide auto-delivery switch, moved off the per-agent
-  // control strips — toggling applies to every live agent, god included.
-  // Seeded from the god's own control state (the floor is kept in sync by
-  // this single control, so any agent's state reflects the floor's).
-  const [floorDeliveryPaused, setFloorDeliveryPaused] = useState(false);
-  useEffect(() => {
-    let alive = true;
-    window.cth.controlSnapshot(agent.id)
-      .then((s) => { if (alive && s) setFloorDeliveryPaused(s.autoDeliveryPaused); })
-      .catch(() => { /* none */ });
-    return () => { alive = false; };
-  }, [agent.id]);
-  const toggleFloorDelivery = async () => {
-    const next = !floorDeliveryPaused;
-    setFloorDeliveryPaused(next);
-    const all = useStore.getState().agents;
-    // Check each agent's real snapshot and re-sync the switch if any failed (#530).
-    const { shown } = await applyFloorDelivery(all.map((a) => a.id), next, agent.id, window.cth);
-    if (shown !== null && shown !== next) setFloorDeliveryPaused(shown);
-  };
-
   return (
     <PixelPanel
       variant="default"
@@ -145,7 +127,7 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
       style={{ display: 'flex', flexDirection: 'column', height: '100%', padding: 0, overflow: 'hidden' }}
     >
       {/* Header */}
-      <div style={{
+      <div className="cc-heading" style={{
         display: 'flex', alignItems: 'center', gap: 8,
         padding: '6px 8px', background: 'var(--cth-cream-100)',
         borderBottom: '1px solid var(--cth-ink-700)', flexShrink: 0
@@ -165,7 +147,7 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
           <div style={{
             fontFamily: 'var(--cth-font-display)', fontSize: 10, lineHeight: '14px', color: 'var(--cth-ink-900)',
             whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
-          }}>{t('commandCenter.title')}</div>
+          }}>{heading ? t(heading.labelKey) : t('commandCenter.title')}</div>
           <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 1, minWidth: 0 }}>
             <PixelBadge status={agent.status} />
             <span style={{
@@ -178,25 +160,7 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
             agent's queue), and the IDE opens from agent level, not the toolbar.
             Short labels — the tooltips carry the full explanation. */}
         <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexShrink: 0 }}>
-          <PixelButton
-            variant={floorDeliveryPaused ? 'primary' : 'secondary'}
-            size="sm"
-            onClick={() => { void toggleFloorDelivery(); }}
-          >
-            <span
-              className="cth-tip cth-tip-wrap"
-              data-tip={floorDeliveryPaused
-                ? t('commandCenter.deliveryPausedTitle')
-                : t('commandCenter.deliveryOnTitle')}
-              aria-label={floorDeliveryPaused
-                ? t('commandCenter.deliveryResumeAria')
-                : t('commandCenter.deliveryHoldAria')}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
-            >
-              <Icon name={floorDeliveryPaused ? 'pause' : 'play'} />
-              {floorDeliveryPaused ? t('commandCenter.deliveryPaused') : t('commandCenter.deliveryAuto')}
-            </span>
-          </PixelButton>
+          {fullscreen && <FloorDelivery agent={agent} />}
           {/* Floor-level surface with no agent of its own: the honest target is
               whoever is selected, stated explicitly rather than left to the
               IDE's fallback so the intent is visible at the call site. */}
@@ -237,7 +201,7 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
           that sometimes needs a scroll beats two rows where one is nearly empty —
           and the grid's own reason for existing (keeping wrapped rows aligned)
           stops applying the moment there is only ever one row. */}
-      <div className="cth-tabbar" style={{
+      {!workspaceTab && <div className="cth-tabbar" style={{
         display: 'flex', gap: 4,
         // Docked in the sidebar the panel is narrow, so tabs WRAP: a second row
         // costs a few pixels of a tall column, while a horizontal scroll there
@@ -277,7 +241,7 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
             <Icon name={tabDef.icon} /> {t(tabDef.labelKey)}
           </button>
         ))}
-      </div>
+      </div>}
 
       {/* Body */}
       <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
@@ -1337,21 +1301,20 @@ function fmtTokens(n: number): string {
 
 interface LogEntry { ts?: number; kind?: string; [k: string]: unknown }
 
-function ActivityTab() {
+export function ActivityTab({ preview = false }: { preview?: boolean } = {}) {
   const { t } = useTranslation();
   const [log, setLog] = useState<LogEntry[]>([]);
   const [board, setBoard] = useState('');
-  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
-
   useEffect(() => {
     const refresh = async () => {
       try { setLog((await window.cth.hiveLog(60)) as LogEntry[]); } catch { /* noop */ }
+      if (preview) return;
       try { setBoard(await window.cth.hiveBoard()); } catch { /* noop */ }
     };
     refresh();
-    timer.current = setInterval(refresh, 3000);
-    return () => { if (timer.current) clearInterval(timer.current); };
-  }, []);
+    const timer = setInterval(refresh, 3000);
+    return () => clearInterval(timer);
+  }, [preview]);
 
   const fmt = (e: LogEntry): string => {
     switch (e.kind) {
@@ -1363,6 +1326,17 @@ function ActivityTab() {
       default: return JSON.stringify(e);
     }
   };
+
+  if (preview) {
+    const recent = log.filter(e => ['spawn', 'message', 'drain', 'escalate', 'approval'].includes(e.kind ?? '')).slice(-2).reverse();
+    return <div className="office-events">
+      {recent.length === 0 && <Muted>{t('commandCenter.nothingYet')}</Muted>}
+      {recent.map((entry, i) => <div key={i}>
+        <span>{fmt(entry)}</span>
+        {typeof entry.ts === 'number' && <time>{new Date(entry.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>}
+      </div>)}
+    </div>;
+  }
 
   return (
     <Scroll>
@@ -1450,5 +1424,51 @@ function Select({ value, onChange, disabled, children }: {
         minWidth: 0, maxWidth: '100%'
       }}
     >{children}</select>
+  );
+}
+
+export function FloorDelivery({ agent }: { agent: Agent }) {
+  const { t } = useTranslation();
+  // v0.3.4: ONE floor-wide auto-delivery switch, moved off the per-agent
+  // control strips — toggling applies to every live agent, god included.
+  // Seeded from the god's own control state (the floor is kept in sync by
+  // this single control, so any agent's state reflects the floor's).
+  const [floorDeliveryPaused, setFloorDeliveryPaused] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    window.cth.controlSnapshot(agent.id)
+      .then((s) => { if (alive && s) setFloorDeliveryPaused(s.autoDeliveryPaused); })
+      .catch(() => { /* none */ });
+    return () => { alive = false; };
+  }, [agent.id]);
+  const toggleFloorDelivery = async () => {
+    const next = !floorDeliveryPaused;
+    setFloorDeliveryPaused(next);
+    const all = useStore.getState().agents;
+    // Check each agent's real snapshot and re-sync the switch if any failed (#530).
+    const { shown } = await applyFloorDelivery(all.map((a) => a.id), next, agent.id, window.cth);
+    if (shown !== null && shown !== next) setFloorDeliveryPaused(shown);
+  };
+
+  return (
+          <PixelButton
+            variant={floorDeliveryPaused ? 'primary' : 'secondary'}
+            size="sm"
+            onClick={() => { void toggleFloorDelivery(); }}
+          >
+            <span
+              className="cth-tip cth-tip-wrap"
+              data-tip={floorDeliveryPaused
+                ? t('commandCenter.deliveryPausedTitle')
+                : t('commandCenter.deliveryOnTitle')}
+              aria-label={floorDeliveryPaused
+                ? t('commandCenter.deliveryResumeAria')
+                : t('commandCenter.deliveryHoldAria')}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+            >
+              <Icon name={floorDeliveryPaused ? 'pause' : 'play'} />
+              {floorDeliveryPaused ? t('commandCenter.deliveryPaused') : t('commandCenter.deliveryAuto')}
+            </span>
+          </PixelButton>
   );
 }
