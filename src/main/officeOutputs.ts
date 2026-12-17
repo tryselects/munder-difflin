@@ -10,7 +10,7 @@ function support(kind: OutputKind, extensions: string) {
 support('video', 'mp4 mov webm m4v');
 support('image', 'png jpg jpeg gif webp avif');
 support('audio', 'mp3 m4a ogg wav flac aac');
-support('text', 'md txt srt vtt csv');
+support('text', 'md txt srt vtt csv ass json');
 
 export async function outputFolder(home: string) {
   const root = join(await realpath(home), 'outputs');

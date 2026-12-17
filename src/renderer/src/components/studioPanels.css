@@ -138,7 +138,7 @@
 .studio-working {
   padding: 8px 16px;
 }
-.studio-thread button,
+.studio-thread > button,
 .studio-team button:not([data-cth-button]) {
   width: 100%;
   text-align: start;
@@ -170,7 +170,7 @@
   flex: 1;
 }
 .studio-library nav {
-  width: clamp(150px, 29%, 252px);
+  width: clamp(230px, 34%, 296px);
   overflow: auto;
   padding: 10px;
   border-right: 1px solid var(--cth-ink-100);
@@ -186,7 +186,7 @@
   flex: none;
   font-size: 16px;
 }
-.studio-library nav small {
+.studio-library nav button small {
   display: block;
   margin-top: 4px;
   font-size: 11px;
@@ -273,18 +273,115 @@
   opacity: 0.52;
   cursor: default;
 }
+
+.studio-excerpt {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.studio-thread article div button:not([data-cth-button]) {
+  display: block;
+  color: var(--office-green);
+  font-size: 12px;
+  padding: 6px 0 0;
+}
+.studio-handoffs {
+  border-block: 1px solid var(--cth-ink-100);
+  margin: 0 0 16px;
+  padding: 10px 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.studio-handoffs summary,
+.studio-library summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.studio-handoffs small {
+  display: block;
+  margin-top: 4px;
+}
+.studio-handoffs summary small {
+  font-weight: 400;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.studio-handoffs[open] summary small {
+  display: none;
+}
+.studio-handoffs section {
+  padding: 6px 10px;
+  margin: 6px 0 0 5px;
+  border-left: 2px solid var(--cth-ink-100);
+  user-select: text;
+}
+.studio-project {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 16px;
+  min-height: 48px;
+  border-bottom: 1px solid var(--cth-ink-100);
+}
+.studio-project small {
+  flex: none;
+}
+.studio-project strong,
+.studio-project select {
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.studio-outputs .studio-project select:not([data-cth-button]) {
+  background: var(--cth-cream-200);
+  font-size: 14px;
+}
+.studio-inspector {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.studio-library summary {
+  padding: 9px 6px;
+  font-size: 13px;
+}
+.studio-library summary small {
+  margin-inline-start: 4px;
+  font-weight: 450;
+}
+.studio-library details + details {
+  border-top: 1px solid var(--cth-ink-100);
+  padding-top: 4px;
+  margin-top: 4px;
+}
+.studio-library nav button small {
+  white-space: normal;
+}
+.studio-library select.studio-picker:not([data-cth-button]) {
+  display: none;
+}
 @container (width < 610px) {
   .studio-library {
     flex-direction: column;
   }
   .studio-library nav {
-    width: 100%;
-    display: flex;
-    flex: none;
-    max-height: 91px;
+    display: none;
   }
-  .studio-library nav button:not([data-cth-button]) {
-    width: 160px;
-    flex: none;
+  .studio-library select.studio-picker:not([data-cth-button]) {
+    display: block;
+    background: var(--cth-cream-200);
+    margin: 10px 16px 0;
+    text-overflow: ellipsis;
+  }
+  .studio-outputs > header small {
+    font-size: 11px;
+  }
+  .studio-project small {
+    display: none;
   }
 }

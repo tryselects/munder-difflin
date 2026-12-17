@@ -22,6 +22,8 @@ test('only finished media and text are listed, with a distinct ID for each versi
       '쇼츠.MP4',
       'cover.png',
       'notes.srt',
+      'captions.ass',
+      'cuts.json',
       'track.wav',
       '.unfinished.mp4',
       'links.html',
@@ -31,7 +33,14 @@ test('only finished media and text are listed, with a distinct ID for each versi
     }
   }
   const result = await listOutputs(root);
-  assert.deepEqual(result.files.map((f) => f.kind).sort(), ['audio', 'image', 'text', 'video']);
+  assert.deepEqual(result.files.map((f) => f.kind).sort(), [
+    'audio',
+    'image',
+    'text',
+    'text',
+    'text',
+    'video',
+  ]);
   assert.equal(result.limited, false);
   const first = result.files.find((f) => f.kind === 'video');
   assert.equal(first.relative, 'jay/쇼츠.MP4');

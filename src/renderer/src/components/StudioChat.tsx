@@ -1,4 +1,5 @@
-import { conversationRows } from '@shared/studioChat';
+import { useStudioMail } from './useStudioMail';
+import { conversationRows, pendingDispatches, studioTimeline, type StudioMail } from '@shared/studioChat';
 import { chatText } from '@shared/officeOutputs';
 import { useState, useEffect, useRef, useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -42,18 +43,51 @@ function useTranscript(agentId: string) {
   return history;
 }
 
-function Conversation({ agent, archive }: { agent: Agent; archive: boolean }) {
+type ChatProps = { agent: Agent; onOutput: (delivery: StudioMail) => void };
+
+function Bubble({ text, ko }: { text: string; ko: boolean }) {
+  const [expanded, setExpanded] = useState(false);
+  const preview = text.replace(/\/Users\/[^/\n]+\/[^\n]*?\/outputs\/(?:[^/\s]+\/)+([^/\s]+)/g, '$1');
+  const long = text !== preview || text.length > 180 || text.split('\n').length > 5;
+  return (
+    <div dir="auto">
+      <span className={long && !expanded ? 'studio-excerpt' : undefined}>{expanded ? text : preview}</span>
+      {long && (
+        <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {expanded ? (ko ? '접기' : 'Less') : ko ? '더 보기' : 'Read more'}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Conversation({
+  agent,
+  archive,
+  mail,
+  failed,
+  onOutput,
+}: ChatProps & { archive: boolean; mail: StudioMail[]; failed: boolean }) {
+  const agents = useStore((s) => s.agents);
+  const name = (id: string) => agents.find((a) => a.id === id)?.name ?? id;
   const ko = useTranslation().i18n.language.startsWith('ko');
   const history = useTranscript(agent.id);
   const log = useStore((s) => s.sentLog[agent.id]);
   const asking = useTerminalAsking(agent.ptyId, !archive);
   const scroll = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
-  const rows = conversationRows(history.items, log ?? [], sessionStart, archive);
+  const direct = conversationRows(
+    history.items,
+    log ?? [],
+    sessionStart,
+    archive,
+    pendingDispatches(mail, agent.id),
+  );
+  const rows = studioTimeline(direct, archive ? [] : mail, agent.id);
   const last = rows.at(-1);
   useLayoutEffect(() => {
     if (stick.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
-  }, [last?.id, last?.status]);
+  }, [last?.id, last?.status, last?.handoffs?.length]);
   const statuses = ko
     ? { sent: '전송됨', queued: '대기 중', delivered: '전달됨', failed: '전송 실패', dropped: '취소됨' }
     : { sent: 'Sent', queued: 'Queued', delivered: 'Delivered', failed: 'Failed', dropped: 'Withdrawn' };
@@ -79,16 +113,46 @@ function Conversation({ agent, archive }: { agent: Agent; archive: boolean }) {
                 : 'Message ' + agent.name + ' or attach a video.'}
           </p>
         )}
-        {rows.map((row) => (
-          <article key={row.id} data-mine={row.mine}>
-            <small>
-              {row.mine ? (ko ? '나' : 'You') : agent.name} · {clockOf(row.ts)}{' '}
-              {row.status && statuses[row.status]}
-            </small>
-            <div dir="auto">{row.mine ? chatText(row.text) : row.text}</div>
-          </article>
-        ))}
-        {history.unavailable === 'unsupported-provider' && (
+        {failed && !archive && (
+          <p role="alert">
+            {ko ? '팀 메시지를 불러오지 못했어요. 다시 시도 중입니다.' : 'Retrying team messages…'}
+          </p>
+        )}
+        {rows.map((row) =>
+          row.handoffs ? (
+            <details key={row.id} className="studio-handoffs" open={rows.length === 1}>
+              <summary>
+                {ko ? '팀 진행 내역' : 'Team updates'} · {row.handoffs.length}
+                <small>{row.handoffs.at(-1)?.subject}</small>
+              </summary>
+              {row.handoffs.map((m) => (
+                <section key={m.id}>
+                  <small>
+                    {name(m.from)} → {name(m.to)} · {clockOf(Date.parse(m.created_at))}
+                  </small>
+                  {m.subject || m.act}
+                </section>
+              ))}
+            </details>
+          ) : (
+            <article key={row.id} data-mine={row.mine}>
+              <small>
+                {row.mine ? (ko ? '나' : 'You') : agent.name} ·{' '}
+                {row.ts > 0 &&
+                  new Date(row.ts).toDateString() !== new Date().toDateString() &&
+                  new Date(row.ts).toLocaleDateString() + ' '}
+                {clockOf(row.ts)} {row.status && statuses[row.status]}
+              </small>
+              <Bubble text={chatText(row.text)} ko={ko} />
+              {row.delivery && (
+                <button className="studio-action" onClick={() => row.delivery && onOutput(row.delivery)}>
+                  {ko ? '결과물 열기' : 'Open outputs'} →
+                </button>
+              )}
+            </article>
+          ),
+        )}
+        {history.unavailable === 'unsupported-provider' && (archive || !rows.length) && (
           <p>
             {ko
               ? '이 모델의 답변은 개발자 모드에서 확인하세요.'
@@ -119,7 +183,8 @@ function Conversation({ agent, archive }: { agent: Agent; archive: boolean }) {
   );
 }
 
-export function StudioChat({ agent }: { agent: Agent }) {
+export function StudioChat({ agent, onOutput }: ChatProps) {
+  const mailbox = useStudioMail();
   const ko = useTranslation().i18n.language.startsWith('ko');
   const [tab, setTab] = useState(0);
   const [edit, setEdit] = useState(false);
@@ -149,7 +214,7 @@ export function StudioChat({ agent }: { agent: Agent }) {
         )}
       </nav>
       <div className="studio-chat-body" hidden={tab !== 0}>
-        <Conversation agent={agent} archive={false} />
+        <Conversation {...mailbox} onOutput={onOutput} agent={agent} archive={false} />
       </div>
       {tab === 1 && (
         <div className="studio-thread">
@@ -163,7 +228,7 @@ export function StudioChat({ agent }: { agent: Agent }) {
         </div>
       )}
       {tab === 2 && <ThreadsPanel agentId={agent.id} />}
-      {tab === 3 && <Conversation agent={agent} archive />}
+      {tab === 3 && <Conversation {...mailbox} onOutput={onOutput} agent={agent} archive />}
       {edit && <EditAgentModal agent={agent} onClose={() => setEdit(false)} />}
     </div>
   );

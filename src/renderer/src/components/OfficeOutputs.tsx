@@ -1,4 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useStudioMail } from './useStudioMail';
+import type { StudioMail } from '@shared/studioChat';
+import { outputName, outputProjects, mentionsFile } from '@shared/studioLibrary';
+import { useEffect, useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LuFolderOpen, LuCheck, LuClapperboard, LuImage, LuFileText, LuMusic } from 'react-icons/lu';
 import { useStore, type Agent } from '@/store/store';
@@ -14,7 +17,7 @@ function stamp(seconds: number) {
     .map((n) => String(n).padStart(2, '0'))
     .join(':');
 }
-type Props = { agents: Agent[]; leader: Agent; onDispatch: () => void };
+type Props = { delivery?: StudioMail; agents: Agent[]; leader: Agent; onDispatch: () => void };
 function Review({
   file,
   agents,
@@ -71,7 +74,7 @@ function Review({
   return (
     <div className="studio-review">
       <header>
-        <strong title={file.relative}>{file.relative}</strong>
+        <strong title={file.relative}>{outputName(file)}</strong>
         <button onClick={() => void window.cth.revealOutput(file.id).catch(() => setError(true))}>
           {ko ? '폴더에서 보기' : 'Reveal'}
         </button>
@@ -145,11 +148,21 @@ function Review({
   );
 }
 
-export function OfficeOutputs({ agents, leader, onDispatch }: Props) {
+export function OfficeOutputs({ agents, leader, onDispatch, delivery }: Props) {
   const ko = useTranslation().i18n.language.startsWith('ko');
   const [result, setResult] = useState<OutputList>();
   const [error, setError] = useState(false);
-  const [selected, setSelected] = useState<string>();
+  const { mail } = useStudioMail();
+  const [selected, setSelected] = useState<{ project: string; id: string }>();
+  const projects = useMemo(
+    () =>
+      outputProjects(
+        result?.files ?? [],
+        mail,
+        agents.map((a) => a.id),
+      ),
+    [result, mail, agents],
+  );
   const [, refresh] = useState(0);
   useEffect(() => {
     let active = true,
@@ -159,7 +172,7 @@ export function OfficeOutputs({ agents, leader, onDispatch }: Props) {
         const next = await window.cth.officeOutputs();
         if (!active) return;
         setResult(next);
-        setSelected((id) => id ?? next.files[0]?.id);
+
         setError(false);
       } catch {
         if (active) setError(true);
@@ -172,13 +185,55 @@ export function OfficeOutputs({ agents, leader, onDispatch }: Props) {
       clearTimeout(timer);
     };
   }, []);
-  const file = result?.files.find((f) => f.id === selected);
+  const target =
+    delivery && !selected
+      ? projects.find((p) => p.entries.some((e) => mentionsFile(delivery, e.file)))
+      : undefined;
+  const project = projects.find((p) => p.key === selected?.project) ?? target ?? projects[0];
+  const requested = target?.entries.find((e) => delivery && mentionsFile(delivery, e.file));
+  const file = selected
+    ? project?.entries.find((e) => e.file.id === selected.id)?.file
+    : (requested ?? project?.primary)?.file;
+  const choose = (id: string) => setSelected({ project: project.key, id });
+  const labels = ko
+    ? { videos: '영상', captions: '자막', review: '검수 자료', assets: '제작 자료', previous: '이전 버전' }
+    : {
+        videos: 'Videos',
+        captions: 'Subtitles',
+        review: 'Review',
+        assets: 'Production files',
+        previous: 'Previous versions',
+      };
+  const sections = project
+    ? (Object.keys(labels) as (keyof typeof labels)[]).filter((key) => project.sections[key].length)
+    : [];
+  function meta(entry: typeof project.primary) {
+    const { file, version, delivered } = entry;
+    const size =
+      file.size > 1024 * 1024
+        ? (file.size / 1024 / 1024).toFixed(1) + ' MB'
+        : Math.ceil(file.size / 1024) + ' KB';
+    return [
+      delivered && (ko ? '납품본' : 'Delivered'),
+      approved(file.id) && (ko ? '승인됨' : 'Approved'),
+      agents.find((a) => file.relative.startsWith(a.id + '/'))?.name,
+      version ? 'v' + String(version).padStart(2, '0') : undefined,
+      size,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  }
 
   return (
     <div className="studio-outputs">
       <header>
         <strong>{ko ? '결과물' : 'Outputs'}</strong>
-        <small>{result?.files.length}</small>
+        <small>
+          {result &&
+            (ko
+              ? projects.length + '개 프로젝트 · 파일 ' + result.files.length + '개'
+              : projects.length + ' projects · ' + result.files.length + ' files')}
+        </small>
         <button onClick={() => void window.cth.revealOutput().catch(() => setError(true))}>
           <LuFolderOpen />
           {ko ? '폴더 열기' : 'Open folder'}
@@ -206,57 +261,124 @@ export function OfficeOutputs({ agents, leader, onDispatch }: Props) {
           </button>
         </div>
       )}
-      {!!result?.files.length && (
-        <div className="studio-library">
-          <nav>
-            {result.files.map((f) => {
-              const Icon = icons[f.kind];
-              return (
-                <button
-                  key={f.id}
-                  title={f.relative}
-                  aria-pressed={selected === f.id}
-                  onClick={() => setSelected(f.id)}
-                >
-                  <Icon />
-                  <span>
-                    {f.relative.split('/').pop()}
-                    <small>
-                      {approved(f.id)
-                        ? ko
-                          ? '승인됨'
-                          : 'Approved'
-                        : new Date(f.modified).toLocaleDateString()}{' '}
-                      ·{' '}
-                      {f.size > 1024 * 1024
-                        ? (f.size / 1024 / 1024).toFixed(1) + ' MB'
-                        : Math.ceil(f.size / 1024) + ' KB'}
-                    </small>
-                  </span>
-                </button>
-              );
-            })}
-          </nav>
-          {file ? (
-            <Review
-              key={file.id}
-              file={file}
-              leader={leader}
-              agents={agents}
-              toggle={() => {
-                if (approved(file.id)) localStorage.removeItem(tag(file.id));
-                else localStorage.setItem(tag(file.id), '1');
-                refresh((i) => i + 1);
-              }}
-            />
-          ) : (
-            <p>
+      {project && (
+        <>
+          <div className="studio-project">
+            {projects.length === 1 ? (
+              <strong>{project.title}</strong>
+            ) : (
+              <select
+                aria-label={ko ? '프로젝트' : 'Project'}
+                value={project.key}
+                onChange={(e) => {
+                  const next = projects.find((p) => p.key === e.target.value);
+                  if (next) setSelected({ project: next.key, id: next.primary.file.id });
+                }}
+              >
+                {projects.map((p) => (
+                  <option key={p.key} value={p.key}>
+                    {p.title} · {p.entries.length}
+                  </option>
+                ))}
+              </select>
+            )}
+            <small>{new Date(project.modified).toLocaleDateString()}</small>
+          </div>
+          {delivery && !selected && !requested && (
+            <small role="alert">
               {ko
-                ? '파일이 변경됐어요. 목록에서 다시 선택하세요.'
-                : 'File changed. Select a version from the list.'}
-            </p>
+                ? '전달받은 파일을 찾지 못해 최근 프로젝트를 표시합니다.'
+                : 'Delivery not found. Showing recent project.'}
+            </small>
           )}
-        </div>
+          <div className="studio-library" key={project.key}>
+            <select
+              className="studio-picker"
+              aria-label={ko ? '파일' : 'File'}
+              value={file?.id ?? ''}
+              onChange={(e) => choose(e.target.value)}
+            >
+              {!file && (
+                <option value="" disabled>
+                  {ko ? '파일 선택' : 'Select file'}
+                </option>
+              )}
+              {sections.map((key) => (
+                <optgroup key={key} label={labels[key]}>
+                  {project.sections[key].map((entry) => (
+                    <option key={entry.file.id} value={entry.file.id}>
+                      {outputName(entry.file)} · {meta(entry)}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+            <nav aria-label={ko ? '프로젝트 파일' : 'Project files'}>
+              {sections.map((key) => (
+                <details
+                  key={key}
+                  open={
+                    key === 'videos' ||
+                    key === 'captions' ||
+                    key === 'review' ||
+                    project.sections[key].some((e) => e.file.id === file?.id)
+                  }
+                >
+                  <summary>
+                    {labels[key]} <small>{project.sections[key].length}</small>
+                  </summary>
+                  {project.sections[key].map((entry) => {
+                    const f = entry.file;
+                    const Icon = icons[f.kind];
+                    return (
+                      <button
+                        key={f.id}
+                        title={f.relative}
+                        aria-pressed={file?.id === f.id}
+                        onClick={() => choose(f.id)}
+                      >
+                        <Icon />
+                        <span>
+                          {outputName(f)}
+                          <small>{meta(entry)}</small>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </details>
+              ))}
+            </nav>
+            {file ? (
+              <div
+                className="studio-inspector"
+                onFocusCapture={() => {
+                  if (!selected) choose(file.id);
+                }}
+                onPointerDownCapture={() => {
+                  if (!selected) choose(file.id);
+                }}
+              >
+                <Review
+                  key={file.id}
+                  file={file}
+                  leader={leader}
+                  agents={agents}
+                  toggle={() => {
+                    if (approved(file.id)) localStorage.removeItem(tag(file.id));
+                    else localStorage.setItem(tag(file.id), '1');
+                    refresh((i) => i + 1);
+                  }}
+                />
+              </div>
+            ) : (
+              <p>
+                {ko
+                  ? '파일이 변경됐어요. 목록에서 다시 선택하세요.'
+                  : 'File changed. Select a version from the list.'}
+              </p>
+            )}
+          </div>
+        </>
       )}
     </div>
   );

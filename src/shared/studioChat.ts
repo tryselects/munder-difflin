@@ -1,3 +1,4 @@
+import { isInboxNudge, wakeIds } from './hiveNudge';
 import type { HistoryItem } from './history';
 import type { SentEntry } from './inboxThread';
 
@@ -8,6 +9,7 @@ export function conversationRows(
   log: SentEntry[],
   sessionStart: number,
   archive: boolean,
+  pendingDispatches: Set<string> = new Set(),
 ) {
   const sent = log.filter((e) => e.status === 'sent' || e.status === 'delivered');
   const matched = new Set<string>();
@@ -26,6 +28,13 @@ export function conversationRows(
         return body === text || (i.truncated && !!text && body.startsWith(text));
       });
       person = !!send;
+      if (!send && pendingDispatches.size && isInboxNudge(text)) {
+        // Only associate a whole, unambiguous human dispatch with a provider
+        // turn. The signed-off mailbox reply replaces this live progress.
+        const { filed, yours } = wakeIds(text);
+        const ids = [...filed, ...yours];
+        person = ids.length === 1 && pendingDispatches.has(ids[0]);
+      }
       if (send) matched.add(send.id);
     }
     return i.kind === 'assistant' && (archive || person);
@@ -36,4 +45,64 @@ export function conversationRows(
       .map((e) => ({ ...e, mine: true })),
     ...replies.map((i) => ({ id: 'reply-' + i.id, text: i.text, ts: i.at ?? 0, mine: false, status: null })),
   ].sort((a, b) => a.ts - b.ts);
+}
+
+export interface StudioMail {
+  id: string;
+  conversation: string;
+  from: string;
+  to: string;
+  act: string;
+  subject: string;
+  body: string;
+  created_at: string;
+}
+
+export function pendingDispatches(mail: StudioMail[], agent: string) {
+  const answered = new Set(
+    mail.filter((m) => m.to === 'human' && m.from === agent && m.act === 'done').map((m) => m.conversation),
+  );
+  return new Set(
+    mail
+      .filter((m) => m.from === 'human' && m.to === agent && !answered.has(m.conversation))
+      .map((m) => m.id),
+  );
+}
+
+type Row = ReturnType<typeof conversationRows>[number] & {
+  handoffs?: StudioMail[];
+  delivery?: StudioMail;
+};
+
+// Dispatch and team replies go through the office mailbox, independently of
+// the provider transcript. Never surface the provider's internal inbox prompt.
+export function studioTimeline(
+  direct: ReturnType<typeof conversationRows>,
+  mail: StudioMail[],
+  agent: string,
+) {
+  const rows: Row[] = [...direct];
+  const seen = new Set<string>();
+  for (const m of mail) {
+    if ((m.from !== agent && m.to !== agent) || seen.has(m.id)) continue;
+    seen.add(m.id);
+    const human = m.from === 'human' || m.to === 'human';
+    rows.push({
+      id: 'mail-' + m.id,
+      ts: Date.parse(m.created_at) || 0,
+      mine: m.from === 'human',
+      text: m.body || m.subject,
+      status: null,
+      handoffs: human ? undefined : [m],
+      delivery: m.to === 'human' && m.act === 'done' && m.body.includes('outputs/') ? m : undefined,
+    });
+  }
+  const timeline: Row[] = [];
+  for (const row of rows.sort((a, b) => a.ts - b.ts)) {
+    const previous = timeline.at(-1)?.handoffs;
+    if (previous && row.handoffs && previous[0].conversation === row.handoffs[0].conversation) {
+      previous.push(...row.handoffs);
+    } else timeline.push(row);
+  }
+  return timeline;
 }

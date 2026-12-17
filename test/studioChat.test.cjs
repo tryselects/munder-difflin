@@ -37,3 +37,51 @@ test('a truncated user turn can match and queued text is shown only in the compo
     ['cut this\r\nscene', 'ready'],
   );
 });
+
+const { studioTimeline, pendingDispatches } = require('./load-ts.cjs')('src/shared/studioChat.ts');
+const { buildInboxWake } = require('./load-ts.cjs')('src/shared/hiveNudge.ts');
+const { chatText, deliveryBrief } = require('./load-ts.cjs')('src/shared/officeOutputs.ts');
+function message(n, from, to, body, act = 'request') {
+  return {
+    id: 'msg-' + n,
+    subject: 'update',
+    body,
+    from,
+    to,
+    act,
+    conversation: 'conv-test',
+    created_at: new Date(n * 1000).toISOString(),
+  };
+}
+const request = message(1, 'human', 'god', 'make a short' + deliveryBrief('/office/outputs'));
+const assignment = message(2, 'god', 'editor', 'edit');
+const returned = message(3, 'editor', 'god', 'ready', 'done');
+const done = message(4, 'god', 'human', 'outputs/editor/conv-test/v03/a.mp4', 'done');
+
+test('dispatch persists without a sent log, with scoped handoffs and a delivery link', () => {
+  const mail = [done, returned, assignment, request, request, message(5, 'writer', 'reviewer', 'private')];
+  const rows = studioTimeline([], mail, 'god');
+  assert.equal(rows.length, 3);
+  assert.ok(rows[0].mine);
+  assert.equal(chatText(rows[0].text), 'make a short');
+  assert.deepEqual(rows[1].handoffs, [assignment, returned]);
+  assert.equal(rows[2].delivery, done);
+  assert.deepEqual(studioTimeline([], mail, 'editor')[0].handoffs, [assignment, returned]);
+  assert.deepEqual(studioTimeline([], mail, 'absent'), []);
+});
+test('only a complete, single pending human dispatch admits live assistant updates', () => {
+  const wake = (msgs) => user(buildInboxWake(msgs).text, 1000);
+  const items = [
+    wake([request]),
+    reply('started', 1100),
+    wake([assignment]),
+    reply('internal', 1200),
+    wake([request, assignment]),
+    reply('mixed', 1300),
+  ];
+  const chat = (mail) =>
+    conversationRows(items, [], 0, false, pendingDispatches(mail, 'god')).map((row) => row.text);
+  assert.deepEqual(chat([request]), ['started']);
+  assert.deepEqual(chat([request, done]), []);
+  assert.deepEqual(chat([]), []);
+});

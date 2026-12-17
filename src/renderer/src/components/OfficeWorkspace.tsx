@@ -30,6 +30,7 @@ import { studioLabel, ActivityTab, CommandCenterPanel, TABS, type CCTab } from '
 import { AgentDetailPanel } from './AgentDetailPanel';
 import { AgentStrip } from './AgentStrip';
 import { SidebarSplitter } from './SidebarSplitter';
+import type { StudioMail } from '@shared/studioChat';
 import { StudioChat } from './StudioChat';
 import { OfficeOutputs } from './OfficeOutputs';
 import './officeWorkspace.css';
@@ -88,6 +89,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
   const busy = agents.filter(
     (a) => !a.exit && !a.sleeping && ['working', 'thinking', 'compacting'].includes(a.status),
   ).length;
+  const [delivery, setDelivery] = useState<StudioMail>();
   const [query, setQuery] = useState('');
   const [collapsed, collapse] = useState(viewport < 1060);
   const search = useRef<HTMLInputElement>(null);
@@ -227,6 +229,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
               aria-current={page === 'outputs' ? 'page' : undefined}
               onClick={() => {
                 setQuery('');
+                setDelivery(undefined);
                 navigate('outputs');
               }}
             >
@@ -295,7 +298,12 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
         {page && leader && (
           <section className="office-command" data-active={page}>
             {page === 'outputs' ? (
-              <OfficeOutputs agents={agents} leader={leader} onDispatch={() => navigate('floor')} />
+              <OfficeOutputs
+                delivery={delivery}
+                agents={agents}
+                leader={leader}
+                onDispatch={() => navigate('floor')}
+              />
             ) : (
               <CommandCenterPanel agent={leader} workspaceTab={page} />
             )}
@@ -318,7 +326,14 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
             {developer ? (
               <AgentDetailPanel key={employee.id} agent={employee} />
             ) : (
-              <StudioChat key={employee.id} agent={employee} />
+              <StudioChat
+                key={employee.id}
+                agent={employee}
+                onOutput={(m) => {
+                  setDelivery(m);
+                  navigate('outputs');
+                }}
+              />
             )}
           </div>
         )}
