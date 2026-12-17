@@ -35,8 +35,10 @@ export async function inspectOutput(root: string, path: string): Promise<OfficeO
     modified: stat.mtimeMs,
   };
 }
-export async function listOutputs(root: string): Promise<OutputList> {
+export async function listOutputs(root: string, reference?: string): Promise<OutputList> {
   const files: OfficeOutput[] = [];
+  const references: Record<string, string[]> = Object.create(null);
+
   let budget = 3000,
     limited = false;
   async function visit(folder: string, depth: number) {
@@ -45,6 +47,12 @@ export async function listOutputs(root: string): Promise<OutputList> {
       return;
     }
     if ((await realpath(folder)) !== folder) return;
+    // Index IDs, not every frame/audio file of every Short. Only descend
+    // into a selected reference found during this bounded, symlink-free walk.
+    const group = relative(root, folder)
+      .split(sep)
+      .join('/')
+      .match(/^channel-research\/([^/]+)\/references$/);
     for await (const entry of await opendir(folder)) {
       if (--budget < 0 || files.length >= 500) {
         limited = true;
@@ -52,6 +60,10 @@ export async function listOutputs(root: string): Promise<OutputList> {
       }
       if (entry.name.startsWith('.') || entry.isSymbolicLink()) continue;
       const path = join(folder, entry.name);
+      if (group && entry.isDirectory() && /^[a-zA-Z0-9_-]{11}$/.test(entry.name)) {
+        (references[group[1]] ??= []).push(entry.name);
+        if (reference !== group[1] + '/' + entry.name) continue;
+      }
       if (entry.isDirectory())
         await visit(path, depth + 1).catch(() => {
           limited = true;
@@ -62,7 +74,11 @@ export async function listOutputs(root: string): Promise<OutputList> {
     }
   }
   await visit(root, 0);
-  return { files: files.sort((a, b) => b.modified - a.modified), limited };
+  return {
+    files: files.sort((a, b) => b.modified - a.modified),
+    limited,
+    ...(Object.keys(references).length ? { references } : {}),
+  };
 }
 
 // Chromium seeks with single byte ranges. File URLs do not always preserve these via net.fetch.

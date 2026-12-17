@@ -1,3 +1,4 @@
+import { ResearchRequest } from './ResearchRequest';
 import { deliveryBrief } from '@shared/officeOutputs';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -679,6 +680,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
         </div>
       </Section>
 
+      {!developer && <ResearchRequest ko={ko} leader={godName} />}
       {!developer && <div className="studio-team">{agents.map(a=><button key={a.id} onClick={()=>select(a.id)}>
         <strong>{a.name}</strong><span className="studio-role">{a.isGod?(ko?'팀장':'Team lead'):a.description}</span>
         <small>{a.model || (ko?'기본 모델':'Default model')}</small>

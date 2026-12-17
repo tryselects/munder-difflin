@@ -186,9 +186,10 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
   const advanced = developer || !!hireMeta || !!pendingHire;
   const ko = i18n.language.startsWith('ko');
   const templates = advanced ? DESCRIPTION_TEMPLATES : [
+    { labelKey: '', description: ko?'채널 리서처':'Channel researcher', goal: ko?'channel-research 스킬로 최신 100편의 목록과 성과만 비교하고 PD가 선정한 인기작 1~3편에 한해 장면표와 근거를 저장해 줘.':'Use channel-research to compare metadata for 100 Shorts. Analyze only 1–3 top performers selected by the PD.' },
     { labelKey: '', description: ko?'하이라이트 선별':'Highlight producer', goal: ko?'원본을 보고 맥락이 살아 있는 쇼츠 후보와 시작 및 종료 시간을 제안해 줘.':'Find self-contained moments in the source and suggest start and end times for each short.' },
     { labelKey: '', description: ko?'카피라이터':'Copywriter', goal: ko?'원본의 의미를 유지하면서 첫 문장과 제목, 자막을 작성해 줘.':'Write hooks, titles and captions that preserve the meaning of the source.' },
-    { labelKey: '', description: ko?'영상 편집자':'Video editor', goal: ko?'승인된 구간을 세로 쇼츠로 편집하고 자막을 맞춰 줘. 원본은 보존해 줘.':'Edit approved highlights into vertical shorts with timed captions. Preserve the originals.' },
+    { labelKey: '', description: ko?'영상 편집자':'Video editor', goal: ko?'PD가 고른 레퍼런스의 장면표와 새 원본을 바탕으로 구간과 제목을 정하고 세로 쇼츠 편집과 자막을 맡아 줘. 원본은 보존해 줘.':'Use the PD’s reference scene table to select highlights, write titles and edit vertical shorts with timed captions. Preserve the originals.' },
     { labelKey: '', description: ko?'검수 담당':'Reviewer', goal: ko?'컷, 자막, 오디오와 화면 구도를 검수하고 수정할 위치를 시간과 함께 알려 줘.':'Check cuts, captions, audio and framing. Report any issues with timestamps.' },
   ];
   const reviewProgress = hireQueueProgress(hireQueue);

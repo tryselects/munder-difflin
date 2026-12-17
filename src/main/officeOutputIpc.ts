@@ -46,9 +46,9 @@ export function registerOfficeOutputs(
     if (!path || (await inspectOutput(root, path))?.id !== id) throw new Error('Output changed');
     return path;
   }
-  ipcMain.handle('outputs:list', async ({ sender }) => {
+  ipcMain.handle('outputs:list', async ({ sender }, reference?: string) => {
     const root = await folder(sender);
-    const result = await listOutputs(root);
+    const result = await listOutputs(root, reference);
     paths = new Map(result.files.map((f) => [f.id, join(root, f.relative)]));
     return result;
   });

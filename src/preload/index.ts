@@ -656,7 +656,7 @@ export interface PreservedWorktreeSnapshot {
 }
 
 const api = {
-  officeOutputs: (): Promise<import('../shared/officeOutputs').OutputList> => ipcRenderer.invoke('outputs:list'),
+  officeOutputs: (reference?: string): Promise<import('../shared/officeOutputs').OutputList> => ipcRenderer.invoke('outputs:list', reference),
   outputFolder: (): Promise<string> => ipcRenderer.invoke('outputs:folder'),
   revealOutput: (id?:string): Promise<void> => ipcRenderer.invoke('outputs:reveal',id),
   outputText: (id:string): Promise<string> => ipcRenderer.invoke('outputs:text',id),

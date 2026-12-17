@@ -1,5 +1,27 @@
-import type { OfficeOutput } from './officeOutputs';
+import {
+  CHANNEL_REPORT,
+  SCENE_REPORT,
+  researchRun,
+  type OfficeOutput,
+  type OutputList,
+} from './officeOutputs';
 import type { StudioMail } from './studioChat';
+
+// An already-running Classic window can load the new renderer while the
+// previous main process still returns a flat list. Keep its projects distinct.
+export function scopeReferences(list: OutputList, reference?: string): OutputList {
+  if (list.references) return list;
+  const references: Record<string, string[]> = Object.create(null);
+  const files = list.files.filter((file) => {
+    const match = file.relative.match(/^channel-research\/([^/]+)\/references\/([A-Za-z0-9_-]{11})\//);
+    if (!match) return true;
+    const [, run, id] = match;
+    const ids = (references[run] ??= []);
+    if (!ids.includes(id)) ids.push(id);
+    return reference === run + '/' + id;
+  });
+  return { ...list, files, references };
+}
 
 export function outputName(file: OfficeOutput) {
   return file.relative.split('/').at(-1)!;
@@ -22,8 +44,10 @@ export function outputProjects(files: OfficeOutput[], mail: StudioMail[], owners
   for (const file of files) {
     const folders = file.relative.split('/').slice(0, -1);
     if (owners.includes(folders[0])) folders.shift();
-    const key =
-      folders.find((s) => /^conv-[\w-]+$/i.test(s)) ?? folders.find((s) => !/^v\d+$/i.test(s)) ?? '';
+    const run = researchRun(file.relative);
+    const key = run
+      ? 'channel-research/' + run
+      : (folders.find((s) => /^conv-[\w-]+$/i.test(s)) ?? folders.find((s) => !/^v\d+$/i.test(s)) ?? '');
     const bucket = groups.get(key) ?? [];
     bucket.push(file);
     groups.set(key, bucket);
@@ -49,11 +73,21 @@ export function outputProjects(files: OfficeOutput[], mail: StudioMail[], owners
             b.version - a.version ||
             b.file.modified - a.file.modified,
         );
-      const primary = entries[0];
+      const run = researchRun(entries[0].file.relative);
+      const report = run ? entries.find((e) => e.file.relative === key + '/' + CHANNEL_REPORT) : undefined;
+      const primary = report ?? entries[0];
       const folder = key && !key.startsWith('conv-') ? key : '';
       const title =
-        delivery?.subject || folder || outputName(primary.file).replace(/(?:[-_. ]v\d+)?\.[^.]+$/i, '');
-      const sections: Record<'videos' | 'captions' | 'review' | 'assets' | 'previous', typeof entries> = {
+        run?.replace(/-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})\d{2}$/, ' · $1.$2.$3 $4:$5') ||
+        delivery?.subject ||
+        folder ||
+        outputName(primary.file).replace(/(?:[-_. ]v\d+)?\.[^.]+$/i, '');
+      const sections: Record<
+        'reports' | 'scenes' | 'videos' | 'captions' | 'review' | 'assets' | 'previous',
+        typeof entries
+      > = {
+        reports: [],
+        scenes: [],
         videos: [],
         captions: [],
         review: [],
@@ -76,7 +110,10 @@ export function outputProjects(files: OfficeOutput[], mail: StudioMail[], owners
       for (const entry of entries) {
         const { file, delivered } = entry;
         const name = outputName(file);
-        if (
+        if (run && !file.relative.includes('/references/') && name.endsWith('.md'))
+          sections.reports.push(entry);
+        else if (run && name.endsWith('.md')) sections.scenes.push(entry);
+        else if (
           !delivered &&
           (older.includes(entry) ||
             (file.kind !== 'video' && folders.some((folder) => file.relative.startsWith(folder))))
@@ -88,7 +125,19 @@ export function outputProjects(files: OfficeOutput[], mail: StudioMail[], owners
           sections.review.push(entry);
         else sections.assets.push(entry);
       }
-      return { key, title, entries, primary, sections, modified: Math.max(...bucket.map((f) => f.modified)) };
+      sections.scenes.sort(
+        (a, b) => Number(outputName(b.file) === SCENE_REPORT) - Number(outputName(a.file) === SCENE_REPORT),
+      );
+      sections.reports.sort((a, b) => Number(b === report) - Number(a === report));
+      return {
+        key,
+        run,
+        title,
+        entries,
+        primary,
+        sections,
+        modified: Math.max(...bucket.map((f) => f.modified)),
+      };
     })
     .sort((a, b) => b.modified - a.modified);
 }

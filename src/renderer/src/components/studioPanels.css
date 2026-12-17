@@ -385,3 +385,107 @@
     display: none;
   }
 }
+
+.studio-research {
+  margin: 8px 0 14px;
+  font: 14px/1.6 var(--cth-font-ui);
+  color: var(--cth-ink-900);
+  padding: 12px 14px;
+  background: var(--cth-cream-200);
+  border-radius: 8px;
+}
+.studio-research summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.studio-research small,
+.studio-research p {
+  color: var(--cth-ink-500);
+  font-weight: 400;
+  font-size: 13px;
+}
+.studio-research form {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.studio-research form input {
+  flex: 1;
+  min-width: 140px;
+  border-radius: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--cth-ink-100);
+  background: var(--cth-cream-100);
+  color: inherit;
+  font: inherit;
+}
+.studio-research form button {
+  background: var(--office-green);
+  color: var(--cth-cream-100);
+  border: 0;
+  border-radius: 6px;
+  padding: 8px 12px;
+  cursor: pointer;
+  font: inherit;
+}
+.studio-research button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.studio-reference label {
+  flex: none;
+  font-size: 13px;
+}
+.studio-reference select {
+  flex: 1;
+}
+.studio-report {
+  height: 100%;
+  width: 100%;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  user-select: text;
+  background: var(--cth-cream-100);
+  color: var(--cth-ink-900);
+  font: 14px/1.7 var(--cth-font-ui);
+  padding: 14px 18px;
+  box-shadow: inset 0 0 0 1px var(--cth-ink-100);
+  border-radius: 8px;
+}
+.studio-report h1 {
+  font-size: 19px;
+  margin: 0 0 10px;
+}
+.studio-report h2 {
+  font-size: 16px;
+  margin: 20px 0 6px;
+}
+.studio-outputs .studio-report p {
+  color: inherit;
+  font-size: 14px;
+  margin: 6px 0;
+}
+.studio-report table {
+  font-size: 13px;
+  border-collapse: collapse;
+  width: 100%;
+  margin: 10px 0;
+}
+.studio-report :is(td, th) {
+  border-bottom: 1px solid var(--cth-ink-100);
+  padding: 6px;
+  text-align: start;
+}
+.studio-report th {
+  background: var(--cth-cream-200);
+}
+.studio-outputs .studio-report button:not([data-cth-button]) {
+  color: var(--office-green);
+  text-align: start;
+  padding: 0;
+}
+.studio-preview .studio-report img {
+  display: block;
+  height: auto;
+  width: 100%;
+}

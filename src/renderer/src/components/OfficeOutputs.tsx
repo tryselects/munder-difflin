@@ -1,11 +1,19 @@
+import Markdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { useStudioMail } from './useStudioMail';
 import type { StudioMail } from '@shared/studioChat';
-import { outputName, outputProjects, mentionsFile } from '@shared/studioLibrary';
+import { outputName, outputProjects, mentionsFile, scopeReferences } from '@shared/studioLibrary';
 import { useEffect, useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LuFolderOpen, LuCheck, LuClapperboard, LuImage, LuFileText, LuMusic } from 'react-icons/lu';
 import { useStore, type Agent } from '@/store/store';
-import { deliveryBrief, type OfficeOutput, type OutputList } from '@shared/officeOutputs';
+import {
+  SCENE_REPORT,
+  researchRun,
+  deliveryBrief,
+  type OfficeOutput,
+  type OutputList,
+} from '@shared/officeOutputs';
 
 const icons = { video: LuClapperboard, image: LuImage, text: LuFileText, audio: LuMusic };
 const tag = (id: string) => 'studio.approved.' + id;
@@ -23,7 +31,13 @@ function Review({
   agents,
   leader,
   toggle,
+  reference,
+  siblings,
+  onReference,
 }: {
+  reference?: string;
+  siblings: OfficeOutput[];
+  onReference: (id: string) => void;
   file: OfficeOutput;
   agents: Agent[];
   leader: Agent;
@@ -36,7 +50,11 @@ function Review({
   const [sending, setSending] = useState(false);
   const [time, setTime] = useState(0);
   const [comment, setComment] = useState('');
-  const [who, setWho] = useState(agents.find((a) => file.relative.startsWith(a.id + '/'))?.id ?? leader.id);
+  const research = researchRun(file.relative);
+  const [who, setWho] = useState(
+    agents.find((a) => (research ? a.id === 'researcher' : file.relative.startsWith(a.id + '/')))?.id ??
+      leader.id,
+  );
   const [timed, setTimed] = useState(true);
   const url = 'studio-output://preview/' + file.id;
   const media = file.kind === 'video' || file.kind === 'audio';
@@ -49,7 +67,7 @@ function Review({
     setSending(true);
     try {
       const folder = await window.cth.outputFolder();
-      const list = await window.cth.officeOutputs();
+      const list = await window.cth.officeOutputs(reference);
       if (!list.files.some((f) => f.id === file.id) || !useStore.getState().agents.some((a) => a.id === who))
         throw Error();
       const when = media && timed && !bad ? ' @ ' + stamp(time) : '';
@@ -60,7 +78,11 @@ function Review({
         when +
         '\n' +
         comment.trim() +
-        deliveryBrief(folder);
+        (research
+          ? ko
+            ? '\n이 채널의 분석 폴더 안에서 자료를 보완하고 기존 근거를 보존해 줘.'
+            : '\nUpdate this research folder and preserve the original evidence.'
+          : deliveryBrief(folder));
       const state = useStore.getState();
       state.enqueueMessage(who, message, { person: true });
       if (approved(file.id)) toggle();
@@ -100,6 +122,32 @@ function Review({
           />
         ) : file.kind === 'image' ? (
           <img alt={file.relative} src={url} onError={() => setBad(true)} />
+        ) : research && file.relative.endsWith('.md') ? (
+          <div className="studio-report">
+            <Markdown
+              skipHtml
+              remarkPlugins={[remarkGfm]}
+              components={{
+                a: ({ href, children }) => {
+                  const id = href?.match(/^references\/([a-zA-Z0-9_-]{11})\//)?.[1];
+                  if (id) return <button onClick={() => onReference(id)}>{children}</button>;
+                  if (href && /^https:\/\/www\.youtube\.com\/shorts\/[A-Za-z0-9_-]{11}$/.test(href))
+                    return <button onClick={() => void window.cth.openExternal(href)}>{children} ↗</button>;
+                  return <span>{children}</span>;
+                },
+                img: ({ src, alt }) => {
+                  const image = siblings.find(
+                    (s) =>
+                      s.kind === 'image' &&
+                      s.relative === file.relative.slice(0, file.relative.lastIndexOf('/') + 1) + src,
+                  );
+                  return image ? <img alt={alt} src={'studio-output://preview/' + image.id} /> : null;
+                },
+              }}
+            >
+              {text}
+            </Markdown>
+          </div>
         ) : (
           <pre>{text}</pre>
         )}
@@ -153,7 +201,9 @@ export function OfficeOutputs({ agents, leader, onDispatch, delivery }: Props) {
   const [result, setResult] = useState<OutputList>();
   const [error, setError] = useState(false);
   const { mail } = useStudioMail();
-  const [selected, setSelected] = useState<{ project: string; id: string }>();
+  const [selected, setSelected] = useState<{ project: string; id?: string; reference?: string }>();
+  const reference = selected?.reference;
+  const [names, setNames] = useState<Record<string, string>>({});
   const projects = useMemo(
     () =>
       outputProjects(
@@ -169,9 +219,9 @@ export function OfficeOutputs({ agents, leader, onDispatch, delivery }: Props) {
       timer: ReturnType<typeof setTimeout>;
     async function load() {
       try {
-        const next = await window.cth.officeOutputs();
+        const next = await window.cth.officeOutputs(reference);
         if (!active) return;
-        setResult(next);
+        setResult(scopeReferences(next, reference));
 
         setError(false);
       } catch {
@@ -184,24 +234,69 @@ export function OfficeOutputs({ agents, leader, onDispatch, delivery }: Props) {
       active = false;
       clearTimeout(timer);
     };
-  }, []);
+  }, [reference]);
   const target =
     delivery && !selected
       ? projects.find((p) => p.entries.some((e) => mentionsFile(delivery, e.file)))
       : undefined;
   const project = projects.find((p) => p.key === selected?.project) ?? target ?? projects[0];
   const requested = target?.entries.find((e) => delivery && mentionsFile(delivery, e.file));
-  const file = selected
+  const refIds = project?.run ? result?.references?.[project.run] : undefined;
+  const manifest = project?.entries.find((e) => outputName(e.file) === 'videos.json')?.file.id;
+  useEffect(() => {
+    let active = true;
+    setNames({});
+    if (manifest)
+      void window.cth
+        .outputText(manifest)
+        .then((text) => {
+          const videos = JSON.parse(text).videos;
+          if (active && Array.isArray(videos))
+            setNames(Object.fromEntries(videos.map((v, i) => [v.id, (v.rank ?? i + 1) + '. ' + v.title])));
+        })
+        .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [manifest]);
+  function openReference(id: string) {
+    if (id && !refIds?.includes(id)) return;
+    setSelected({ project: project.key, reference: id ? project.run + '/' + id : undefined });
+  }
+  const evidence = reference
+    ? project?.entries.filter((e) =>
+        e.file.relative.startsWith(project.key + '/references/' + reference.split('/')[1] + '/'),
+      )
+    : undefined;
+  const file = selected?.id
     ? project?.entries.find((e) => e.file.id === selected.id)?.file
-    : (requested ?? project?.primary)?.file;
-  const choose = (id: string) => setSelected({ project: project.key, id });
+    : (evidence
+        ? (evidence.find((e) => outputName(e.file) === SCENE_REPORT) ?? evidence[0])
+        : (requested ?? project?.primary)
+      )?.file;
+  const choose = (id: string) =>
+    setSelected({
+      project: project.key,
+      id,
+      reference: project?.sections.reports.some((e) => e.file.id === id) ? undefined : reference,
+    });
   const labels = ko
-    ? { videos: '영상', captions: '자막', review: '검수 자료', assets: '제작 자료', previous: '이전 버전' }
+    ? {
+        reports: '채널 분석',
+        scenes: '장면표',
+        videos: '영상',
+        captions: '자막',
+        review: '검수 자료',
+        assets: project?.run ? '근거 자료' : '제작 자료',
+        previous: '이전 버전',
+      }
     : {
+        reports: 'Channel analysis',
+        scenes: 'Scene table',
         videos: 'Videos',
         captions: 'Subtitles',
         review: 'Review',
-        assets: 'Production files',
+        assets: project?.run ? 'Evidence' : 'Production files',
         previous: 'Previous versions',
       };
   const sections = project
@@ -272,18 +367,41 @@ export function OfficeOutputs({ agents, leader, onDispatch, delivery }: Props) {
                 value={project.key}
                 onChange={(e) => {
                   const next = projects.find((p) => p.key === e.target.value);
-                  if (next) setSelected({ project: next.key, id: next.primary.file.id });
+                  if (next)
+                    setSelected({ project: next.key, id: next.run ? undefined : next.primary.file.id });
                 }}
               >
                 {projects.map((p) => (
                   <option key={p.key} value={p.key}>
-                    {p.title} · {p.entries.length}
+                    {p.title}
+                    {p.run ? '' : ' · ' + p.entries.length}
                   </option>
                 ))}
               </select>
             )}
             <small>{new Date(project.modified).toLocaleDateString()}</small>
           </div>
+          {project.run && (
+            <div className="studio-project studio-reference">
+              <label htmlFor="research-pick">
+                {ko ? '선정 레퍼런스' : 'Selected'} · {refIds?.length ?? 0}
+              </label>
+              <select
+                id="research-pick"
+                value={reference?.split('/')[1] ?? ''}
+                onChange={(e) => openReference(e.target.value)}
+              >
+                <option value="">{ko ? '종합 보고서' : 'Channel report'}</option>
+                {[...(refIds ?? [])]
+                  .sort((a, b) => (names[a] ?? a).localeCompare(names[b] ?? b, 'en', { numeric: true }))
+                  .map((id) => (
+                    <option key={id} value={id}>
+                      {names[id] ?? id}
+                    </option>
+                  ))}
+              </select>
+            </div>
+          )}
           {delivery && !selected && !requested && (
             <small role="alert">
               {ko
@@ -318,6 +436,8 @@ export function OfficeOutputs({ agents, leader, onDispatch, delivery }: Props) {
                 <details
                   key={key}
                   open={
+                    key === 'reports' ||
+                    key === 'scenes' ||
                     key === 'videos' ||
                     key === 'captions' ||
                     key === 'review' ||
@@ -352,15 +472,18 @@ export function OfficeOutputs({ agents, leader, onDispatch, delivery }: Props) {
               <div
                 className="studio-inspector"
                 onFocusCapture={() => {
-                  if (!selected) choose(file.id);
+                  if (!selected && !project.run) choose(file.id);
                 }}
                 onPointerDownCapture={() => {
-                  if (!selected) choose(file.id);
+                  if (!selected && !project.run) choose(file.id);
                 }}
               >
                 <Review
                   key={file.id}
                   file={file}
+                  siblings={project.entries.map((e) => e.file)}
+                  reference={reference}
+                  onReference={openReference}
                   leader={leader}
                   agents={agents}
                   toggle={() => {
@@ -370,6 +493,8 @@ export function OfficeOutputs({ agents, leader, onDispatch, delivery }: Props) {
                   }}
                 />
               </div>
+            ) : reference && !selected?.id ? (
+              <p>{ko ? '자료를 불러오는 중…' : 'Loading…'}</p>
             ) : (
               <p>
                 {ko
