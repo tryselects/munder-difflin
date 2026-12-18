@@ -1,3 +1,4 @@
+import { openQuestion } from './humanAsk';
 import { isInboxNudge, wakeIds } from './hiveNudge';
 import type { HistoryItem } from './history';
 import type { SentEntry } from './inboxThread';
@@ -165,4 +166,65 @@ export function teamTimeline(
     }
   }
   return rows.sort((a, b) => a.ts - b.ts);
+}
+
+type RequestTask = {
+  id: string;
+  title: string;
+  createdAt: string;
+  assignee?: string;
+  status: string;
+  humanQA?: {
+    q: string;
+    from?: string;
+    a?: string;
+    askedAt?: string;
+    answeredAt?: string;
+    dismissedAt?: string;
+  }[];
+};
+
+export type ChatEvent = TeamChatRow & {
+  request?: { taskId: string; state: 'pending' | 'answered' | 'dismissed' | 'closed'; answer?: string };
+};
+
+// Keep the ledger as the source of truth, including after the mail window rolls
+// over. The automatic answer notice is a transport copy, not a second reply.
+export function withChatRequests(messages: TeamChatRow[], tasks: RequestTask[]): ChatEvent[] {
+  const events: ChatEvent[] = [];
+  const notices = new Set<string>();
+  for (const task of tasks) {
+    const current = openQuestion<NonNullable<RequestTask['humanQA']>[number]>(task);
+    task.humanQA?.forEach((entry, index) => {
+      const state = entry.a
+        ? 'answered'
+        : entry.dismissedAt
+          ? 'dismissed'
+          : entry === current
+            ? 'pending'
+            : 'closed';
+      if (state === 'closed' && task.status !== 'done') return;
+      if (entry.a)
+        notices.add('The human answered the open question on task ' + task.id + ' ("' + task.title + '"):');
+      events.push({
+        id: JSON.stringify(['ask', task.id, index]),
+        ts: Date.parse(entry.answeredAt || entry.dismissedAt || entry.askedAt || task.createdAt) || 0,
+        from: entry.from?.trim() || task.assignee || 'god',
+        to: 'human',
+        subject: task.title,
+        text: entry.q,
+        request: { taskId: task.id, state, answer: entry.a },
+      });
+    });
+  }
+  for (const message of messages) {
+    if (
+      message.from === 'human' &&
+      message.subject?.startsWith('HUMAN ANSWER on task "') &&
+      notices.has(message.text.split('\n', 1)[0])
+    )
+      continue;
+    events.push(message);
+  }
+  return events.sort((a, b) => a.ts - b.ts);
 }

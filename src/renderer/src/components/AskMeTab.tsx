@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useTaskLedger } from '@/store/taskLedger';
+import { askerOf } from '@shared/askMeBadge';
 import { useTranslation } from 'react-i18next';
 import { PixelButton } from './PixelButton';
 import { PixelBadge } from './PixelBadge';
 import { useStore } from '@/store/store';
-import { type HiveTask, type HumanQA, openQuestion, waitsOnHuman } from './TasksKanban';
+import { type HiveTask, openQuestion, waitsOnHuman } from './TasksKanban';
 import { compareByNewestAsk } from './askMeOrder';
-import { saveAnswer, saveDismissal, sendAnswerNotice, withDismissal } from './askMeActions';
-import { picksKey, recordAnswer } from './humanQuestion';
+import { saveAnswer, saveDismissal, sendAnswerNotice } from './askMeActions';
+import { picksKey } from './humanQuestion';
 import { AskClosed, AskNotSentRow, AskOptions, AskTags, AskText, askAnswerState, askButtonLabel, draftFor, failedOn, nextPicks, openAsksKey, settleNotSents, takeClosedUnsents, takeStrandedAnswers, waitingById, withClosedAsks, type AskNotSent } from './AskChoices';
 import { isComposingKey } from '@shared/imeGuard';
 import { useRtl } from '@/i18n/useDirection';
@@ -29,15 +31,6 @@ import { useRtl } from '@/i18n/useDirection';
  *      work continues — no separate HumanQuestion.md side-channel anymore.
  */
 
-const POLL_MS = 5000;
-
-function parse(raw: unknown): HiveTask[] {
-  const list = (raw && typeof raw === 'object' && Array.isArray((raw as { tasks?: unknown }).tasks))
-    ? (raw as { tasks: HiveTask[] }).tasks
-    : [];
-  return list.filter((t) => !!t && typeof t === 'object');
-}
-
 /** All tasks transitively waiting on `id` (dependents chain), cycle-safe. */
 function dependentsTree(id: string, all: HiveTask[], seen = new Set<string>()): HiveTask[] {
   if (seen.has(id)) return [];
@@ -46,12 +39,15 @@ function dependentsTree(id: string, all: HiveTask[], seen = new Set<string>()): 
   return direct.flatMap((d) => [d, ...dependentsTree(d.id, all, seen)]);
 }
 
-export function AskMeTab() {
-  const { t: translate } = useTranslation();
+/** The same cards and submission state drive the chat feed and the developer inbox. */
+export function useAskCards(chat = false) {
+  const { t: translate, i18n } = useTranslation();
+  const ko = i18n.language.startsWith('ko');
   const rtl = useRtl();
   const agents = useStore((s) => s.agents);
   const restorable = useStore((s) => s.restorableAgents);
-  const [tasks, setTasks] = useState<HiveTask[]>([]);
+  const { tasks: ledger, refresh } = useTaskLedger();
+  const tasks = ledger ?? [];
   // Drafts live in the STORE (keyed by task id) — switching tabs unmounts this
   // view, and a half-typed answer must survive the round trip.
   const drafts = useStore((s) => s.answerDrafts);
@@ -61,18 +57,6 @@ export function AskMeTab() {
   const setAnswerPicks = useStore((s) => s.setAnswerPicks);
   const openTaskDetail = useStore((s) => s.openTaskDetail);
   const [sending, setSending] = useState<string | null>(null);
-  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  const refresh = useCallback(async () => {
-    try { setTasks(parse(await window.cth.hiveTasks())); } catch { /* keep last good */ }
-  }, []);
-
-  useEffect(() => {
-    refresh();
-    timer.current = setInterval(refresh, POLL_MS);
-    return () => { if (timer.current) clearInterval(timer.current); };
-  }, [refresh]);
-
   const nameFor = (id?: string): string | undefined =>
     id ? (agents.find((a) => a.id === id)?.name ?? restorable.find((a) => a.id === id)?.name ?? id) : undefined;
 
@@ -115,7 +99,7 @@ export function AskMeTab() {
   /**
    * An answer or a dismissal changes ONE humanQA entry, in main, on the card as
    * it is on disk (askMeActions.saveAnswer / saveDismissal): this
-   * view's 5 s old snapshot is never written back, so an entry the god added or
+   * view's cached snapshot is never written back, so an entry the god added or
    * edited since the last poll stays. When that entry is no longer open
    * ('gone': answered, dismissed or rewritten underneath us) nothing is written;
    * the box empties and what was written shows under it, to copy.
@@ -145,7 +129,7 @@ export function AskMeTab() {
       // The box empties first: once the card shows another question, text
       // still in it would read as unsent (takeStrandedAnswer).
       empty();
-      setTasks(tasks.map((t) => (t.id === task.id ? { ...t, humanQA: recordAnswer(t.humanQA, open, { text, chosen }) } : t)));
+      await refresh();
       // 2) Tell the agent that asked, so the card gets unblocked and work
       // continues. The answer is on the card already, so a failed notice is
       // only logged.
@@ -162,36 +146,27 @@ export function AskMeTab() {
   // blocked on the kanban; the god can re-ask by appending a fresh humanQA entry.
   const dismiss = async (task: HiveTask) => {
     const open = openQuestion(task);
-    if (!open || sending === task.id) return;
-    const next = tasks.map((t) => (t.id === task.id ? { ...t, humanQA: withDismissal(t.humanQA, open) } : t));
-    // Dismissed by the person: its note and what was in its box go first, so
-    // the card does not come back as a closed one with unsent text.
-    markNotSent(task.id, null);
-    setAnswerDraft(task.id, picksKey(open), '');
-    setAnswerPicks(task.id, picksKey(open), []);
-    setTasks(next); // optimistic — the card disappears immediately
+    if (!open || sending) return;
+    setSending(task.id);
     try {
       const result = await saveDismissal(task, open);
-      if (!result.ok) throw new Error('task changed before ask could be dismissed');
+      if (!result.ok) { await refresh(); return; }
+      markNotSent(task.id, null);
+      setAnswerDraft(task.id, picksKey(open), '');
+      setAnswerPicks(task.id, picksKey(open), []);
+      await refresh();
     } catch {
-      setTasks(tasks); // restore on failure so the user can retry
+      // Keep the question and its draft available to retry.
+    } finally {
+      setSending(null);
     }
   };
 
-  return (
-    // Body text is set in the mono face (VT323) — the same readable font the
-    // memory viewer uses. Pixelify Sans (font-ui) is too chunky for prose like
-    // questions and answers. Display/badge bits keep their explicit faces.
-    <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', background: 'var(--cth-paper-200)', padding: 10, display: 'flex', flexDirection: 'column', gap: 10, fontFamily: 'var(--cth-font-mono)' }}>
-      {cards.length === 0 && (
-        <div style={{ textAlign: 'center', padding: '24px 12px', color: 'var(--cth-ink-500)', fontSize: 12 }}>
-          {translate('askMe.emptyTitle')}<br />
-          <span style={{ fontSize: 11, color: 'var(--cth-ink-300)' }}>
-            {translate('askMe.emptySub')}
-          </span>
-        </div>
-      )}
-      {cards.map((t) => {
+  return {
+    tasks,
+    loading: ledger === null,
+    waiting,
+    cards: cards.map((t) => {
         // Kept after its question closed under the answer: read only, and its ✕
         // only takes it off this list (the entry is already closed).
         const closed = !waiting.includes(t);
@@ -200,7 +175,12 @@ export function AskMeTab() {
         const note = draftFor(drafts[t.id], open);
         const answer = askAnswerState(open, note, picks[t.id]);
         const label = askButtonLabel(translate, answer, note);
-        return (
+        const asker = nameFor(askerOf(t));
+        const placeholder = chat
+          ? answer.hasOptions ? (ko ? '추가 의견 (선택)' : 'Add a note (optional)') : (ko ? '답변을 입력하세요' : 'Write a reply')
+          : translate(answer.hasOptions ? 'askMe.notePlaceholder' : 'askMe.answerPlaceholder');
+        const sendLabel = chat ? (ko ? '답변하기' : 'Reply') : label ?? translate('askMe.respond');
+        return { task: t, closed, node: (
           <div key={t.id} className="office-question" style={{
             background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
             display: 'flex', flexDirection: 'column'
@@ -221,13 +201,17 @@ export function AskMeTab() {
               >
                 {t.title}
               </button>
-              {nameFor(t.assignee) && <PixelBadge status="blocked" label={nameFor(t.assignee)!} />}
+              {chat ? (
+                <strong style={{ fontSize: 12, flexShrink: 0 }}>
+                  {asker}{asker && ' · '}{closed ? (ko ? '요청 닫음' : 'Closed') : ko ? '답변 필요' : 'Reply needed'}
+                </strong>
+              ) : asker && <PixelBadge status="blocked" label={asker} />}
               {/* Dismiss — clears this ask off the board without answering it.
                   The card's Q&A history is preserved (the question stays on the
                   card, just marked dismissed). */}
               <button
                 onClick={() => (closed ? markNotSent(t.id, null) : void dismiss(t))}
-                disabled={sending === t.id}
+                disabled={sending !== null}
                 title={translate('askMe.dismissTitle')}
                 aria-label={translate('askMe.dismissAria')}
                 style={{
@@ -255,7 +239,7 @@ export function AskMeTab() {
               </div>
               {answer.shown && (
                 <AskOptions
-                  entry={answer.shown} picked={answer.picked} disabled={sending === t.id}
+                  entry={answer.shown} picked={answer.picked} disabled={sending !== null}
                   onToggle={(i) => setAnswerPicks(t.id, picksKey(open), nextPicks(answer, i))}
                 />
               )}
@@ -267,7 +251,8 @@ export function AskMeTab() {
                 onChange={(e) => setAnswerDraft(t.id, picksKey(open), e.target.value)}
                 onKeyDown={(e) => { if (isComposingKey(e)) return; if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void sendAnswer(t); }}
                 rows={answer.hasOptions ? 2 : 3}
-                placeholder={translate(answer.hasOptions ? 'askMe.notePlaceholder' : 'askMe.answerPlaceholder')}
+                placeholder={placeholder}
+                aria-label={placeholder}
                 style={{
                   width: '100%', boxSizing: 'border-box', padding: '6px 8px', resize: 'vertical',
                   background: 'var(--cth-paper-100)', border: 'none',
@@ -280,10 +265,10 @@ export function AskMeTab() {
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <PixelButton
                   variant="primary" size="sm"
-                  disabled={!answer.text.trim() || sending === t.id}
+                  disabled={!answer.text.trim() || sending !== null}
                   onClick={() => void sendAnswer(t)}
                 >
-                  {sending === t.id ? translate('askMe.sending') : (label ?? translate('askMe.respond'))}
+                  {sending === t.id ? translate('askMe.sending') : sendLabel}
                 </PixelButton>
                 {(t.humanQA?.filter((e) => e.a).length ?? 0) > 0 && (
                   <button
@@ -333,8 +318,28 @@ export function AskMeTab() {
               )}
             </div>
           </div>
-        );
-      })}
+        ) };
+    }),
+  };
+}
+
+export function AskMeTab() {
+  const { t: translate } = useTranslation();
+  const { cards } = useAskCards();
+  return (
+    // Body text is set in the mono face (VT323) — the same readable font the
+    // memory viewer uses. Pixelify Sans (font-ui) is too chunky for prose like
+    // questions and answers. Display/badge bits keep their explicit faces.
+    <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', background: 'var(--cth-paper-200)', padding: 10, display: 'flex', flexDirection: 'column', gap: 10, fontFamily: 'var(--cth-font-mono)' }}>
+      {cards.length === 0 && (
+        <div style={{ textAlign: 'center', padding: '24px 12px', color: 'var(--cth-ink-500)', fontSize: 12 }}>
+          {translate('askMe.emptyTitle')}<br />
+          <span style={{ fontSize: 11, color: 'var(--cth-ink-300)' }}>
+            {translate('askMe.emptySub')}
+          </span>
+        </div>
+      )}
+      {cards.map((card) => card.node)}
     </div>
   );
 }

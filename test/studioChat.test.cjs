@@ -133,3 +133,43 @@ test('team chat ignores unrelated old sends and keeps messages from former teamm
     ['handoff'],
   );
 });
+
+const { withChatRequests } = require('./load-ts.cjs')('src/shared/studioChat.ts');
+const task = { id: 'SST-9', title: 'Intro', createdAt: '2026-12-01', status: 'doing', assignee: 'editor' };
+test('chat shows only the current open ask as actionable and keeps past decisions in time order', () => {
+  const humanQA = [
+    { q: 'A?', a: '**Yes**', answeredAt: '2026-12-02' },
+    { q: 'B?', dismissedAt: '2026-12-03' },
+    { q: 'Earlier open ask' },
+    { q: 'Which intro?', askedAt: '2026-12-05', from: 'reviewer' },
+  ];
+  const message = { id: '1', ts: Date.parse('2026-12-04'), from: 'god', to: 'editor', text: 'Edit' };
+  const events = withChatRequests([message], [{ ...task, humanQA }]);
+  assert.deepEqual(
+    events.map((e) => e.request?.state),
+    ['answered', 'dismissed', undefined, 'pending'],
+  );
+  assert.equal(events[0].request.answer, '**Yes**');
+  assert.equal(events[0].from, 'editor');
+  assert.equal(events.at(-1).from, 'reviewer');
+  assert.equal(events.at(-1).request.taskId, task.id);
+  const done = withChatRequests([], [{ ...task, status: 'done', humanQA }]);
+  assert.ok(done.every((e) => e.request.state !== 'pending'));
+  assert.equal(done.at(-1).request.state, 'closed');
+});
+test('automatic answer notices are replaced by the recorded answer, ordinary chat is retained', () => {
+  const notice = {
+    from: 'human',
+    to: 'editor',
+    ts: 1,
+    id: 'mail-0',
+    subject: 'HUMAN ANSWER on task "Intro"',
+    text: 'The human answered the open question on task SST-9 ("Intro"):\nQ: A?\nA: Yes',
+  };
+  const normal = { ...notice, id: 'mail-1', text: 'Hey' };
+  assert.deepEqual(withChatRequests([notice], []), [notice]);
+  const events = withChatRequests([notice, normal], [{ ...task, humanQA: [{ q: 'A?', a: 'Yes' }] }]);
+  assert.equal(events.length, 2);
+  assert.equal(events[0].id, normal.id);
+  assert.equal(events[1].request.answer, 'Yes');
+});

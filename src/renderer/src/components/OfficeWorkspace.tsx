@@ -107,8 +107,9 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
     (d) => developer || !['graph', 'trigger-history', 'workers', 'terminal'].includes(d.key),
   ).filter((d) => d.key !== 'trigger-history' || history);
   const current = visible.find((d) => d.key === request?.tab);
+  const teamChat = !developer && (request?.tab === 'chat' || request?.tab === 'human');
   const page =
-    leader && agent?.isGod
+    !teamChat && leader && agent?.isGod
       ? request?.tab === 'outputs'
         ? 'outputs'
         : (current?.key ?? (developer && details ? 'terminal' : undefined))
@@ -118,7 +119,9 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
     resetBrowser((k) => k + 1);
     navigate('outputs');
   };
-  const teamChat = !developer && request?.tab === 'chat';
+  const requestsLabel = label('Requests', '받은 요청');
+  const searchRequests = !!query.trim() && matches(requestsLabel);
+  const openRequests = () => useStore.getState().requestCommandCenterTab('human');
   const openTeamChat = () => useStore.getState().requestCommandCenterTab('chat');
   const employee = !teamChat && !page && details && agent && (!agent.isGod || !developer) ? agent : null;
 
@@ -248,21 +251,23 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
             <LuHouse />
             <span>Office</span>
           </button>
-          {!developer && matches(label('Chat', '채팅')) && (
+          {!developer && (matches(label('Chat', '채팅')) || searchRequests) && (
             <button
               data-page="chat"
               title={label('Chat', '채팅')}
               aria-current={teamChat ? 'page' : undefined}
               onClick={() => {
                 setQuery('');
-                openTeamChat();
+                if (searchRequests) openRequests();
+                else openTeamChat();
               }}
             >
               <LuMessagesSquare />
-              <span>{label('Chat', '채팅')}</span>
+              <span>{searchRequests ? requestsLabel : label('Chat', '채팅')}</span>
+              {waiting > 0 && <b aria-label={requestsLabel + ' ' + waiting}>{waiting}</b>}
             </button>
           )}
-          {(developer ? primary : (['human', 'tasks'] as CCTab[])).map(item)}
+          {(developer ? primary : (['tasks'] as CCTab[])).map(item)}
           {matches(label('Outputs', '결과물')) && (
             <button
               data-page="outputs"
@@ -360,7 +365,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
             )}
           </section>
         )}
-        {teamChat && <TeamChat onOutput={openOutput} />}
+        {teamChat && <TeamChat onOutput={openOutput} requestsOnly={request?.tab === 'human'} />}
         {employee && (
           <div className="office-detail">
             {developer ? (
@@ -402,7 +407,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
               <b>{busy}</b>
               {label('Working', '작업 중')}
             </button>
-            <button disabled={!leader} onClick={() => navigate('human')}>
+            <button disabled={!leader} onClick={developer ? () => navigate('human') : openRequests}>
               <b>{waiting}</b>
               {label('Ask me', '답변 대기')}
             </button>

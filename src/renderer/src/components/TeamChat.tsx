@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from 'react-i18next';
-import { LuArrowRight } from 'react-icons/lu';
+import { MarkdownPreview } from '@/markdown/MarkdownPreview';
+import { useAskCards } from './AskMeTab';
+import { LuArrowRight, LuCircleCheck } from 'react-icons/lu';
 import type { HistoryItem } from '@shared/history';
 import { chatText } from '@shared/officeOutputs';
-import { teamTimeline, pendingDispatches, type StudioMail } from '@shared/studioChat';
+import { teamTimeline, withChatRequests, pendingDispatches, type StudioMail } from '@shared/studioChat';
 import { useStore } from '@/store/store';
 import { SpritePortrait } from './SpritePortrait';
 import { Bubble } from './StudioChat';
@@ -12,7 +14,16 @@ import { MessageQueueComposer, requestComposerFocus } from './MessageQueueCompos
 import { chatSessionStart, useStudioMail } from './useStudioMail';
 import { clockOf } from './historyModel';
 
-export function TeamChat({ onOutput }: { onOutput: (m: StudioMail) => void }) {
+export function TeamChat({
+  onOutput,
+  requestsOnly,
+}: {
+  onOutput: (m: StudioMail) => void;
+  requestsOnly: boolean;
+}) {
+  const { cards, waiting, tasks, loading } = useAskCards(true);
+  const navigate = useStore((s) => s.requestCommandCenterTab);
+  const openTask = useStore((s) => s.openTaskDetail);
   const agents = useStore((s) => s.agents);
   const { i18n } = useTranslation();
   const ko = i18n.language.startsWith('ko');
@@ -22,6 +33,7 @@ export function TeamChat({ onOutput }: { onOutput: (m: StudioMail) => void }) {
   const target = agents.find((a) => a.id === recipient);
   const thread = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
+  const offset = useRef(0);
   const select = (id: string) => {
     setRecipient(id);
     requestAnimationFrame(() => requestComposerFocus(id));
@@ -48,10 +60,12 @@ export function TeamChat({ onOutput }: { onOutput: (m: StudioMail) => void }) {
       active = false;
     };
   }, [members, mail, sent]);
-  const rows = useMemo(
+  const messages = useMemo(
     () => teamTimeline(members, mail, sent, history, chatSessionStart),
     [members, mail, sent, history],
   );
+  const rows = useMemo(() => withChatRequests(messages, tasks), [messages, tasks]);
+  const byTask = new Map(cards.map((card) => [card.task.id, card]));
   const byId = new Map(agents.map((a) => [a.id, a]));
   const name = (id: string) => (id === 'human' ? (ko ? '나' : 'You') : (byId.get(id)?.name ?? id));
   const statuses = ko
@@ -60,7 +74,8 @@ export function TeamChat({ onOutput }: { onOutput: (m: StudioMail) => void }) {
   const last = rows.at(-1);
   useLayoutEffect(() => {
     const el = thread.current;
-    if (!el) return;
+    if (!el || requestsOnly) return;
+    if (!follow.current) el.scrollTop = offset.current;
     const pin = () => {
       if (follow.current) el.scrollTop = el.scrollHeight;
     };
@@ -68,84 +83,150 @@ export function TeamChat({ onOutput }: { onOutput: (m: StudioMail) => void }) {
     const observer = new ResizeObserver(pin);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [last?.id, last?.status, rows.length]);
+  }, [last?.id, last?.status, rows.length, requestsOnly]);
+  const requestsLabel = ko ? '받은 요청' : 'Requests';
   const today = new Date().toDateString();
   return (
     <section className="studio-chat team-chat">
       <header>
-        <strong>{ko ? '전체 채팅' : 'Team chat'}</strong>
+        <strong>{ko ? '채팅' : 'Team chat'}</strong>
         <span>{ko ? '팀원 ' + agents.length + '명' : agents.length + ' teammates'}</span>
       </header>
-      <div
-        className="team-stream"
-        ref={thread}
-        role="log"
-        aria-label={ko ? '전체 채팅' : 'Team chat'}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 48;
-        }}
-      >
-        {failed && <p role="alert">{ko ? '팀 메시지를 다시 불러오고 있어요.' : 'Retrying team messages…'}</p>}
-        {!failed && !rows.length && (
-          <p>
-            {ko
-              ? '아직 대화가 없어요. 아래에서 메시지를 보낼 팀원을 선택하세요.'
-              : 'Choose a teammate below to start the conversation.'}
-          </p>
-        )}
-        {rows.map((row) => {
-          const sender = byId.get(row.from);
-          const mine = row.from === 'human';
-          const text = chatText(row.text).trim();
-          const subject = chatText(row.subject ?? '').trim();
-          const date = new Date(row.ts);
-          return (
-            <article key={row.id} data-from={row.from} data-to={row.to} data-mine={mine}>
-              <aside className="team-avatar">
-                {sender ? (
-                  <SpritePortrait character={sender.character} size={30} />
-                ) : (
-                  name(row.from).slice(0, 1)
-                )}
-              </aside>
-              <section>
-                <div className="team-byline">
+      <nav aria-label={ko ? '채팅 보기' : 'Chat views'}>
+        <button aria-pressed={!requestsOnly} onClick={() => navigate('chat')}>
+          {ko ? '전체' : 'All'}
+        </button>
+        <button aria-pressed={requestsOnly} onClick={() => navigate('human')}>
+          {requestsLabel}
+          {waiting.length > 0 && <b>{waiting.length}</b>}
+        </button>
+      </nav>
+      {requestsOnly && (
+        <div className="team-inbox" aria-label={requestsLabel}>
+          {cards.map((card) => card.node)}
+          {!cards.length && !loading && (
+            <div className="team-empty" role="status">
+              <LuCircleCheck aria-hidden size={22} />
+              {ko ? '답변을 기다리는 요청이 없어요.' : 'No requests waiting for your reply.'}
+            </div>
+          )}
+        </div>
+      )}
+      {!requestsOnly && (
+        <div
+          className="team-stream"
+          ref={thread}
+          role="log"
+          aria-label={ko ? '전체 채팅' : 'Team chat'}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            offset.current = el.scrollTop;
+            follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 48;
+          }}
+        >
+          {failed && (
+            <p role="alert">{ko ? '팀 메시지를 다시 불러오고 있어요.' : 'Retrying team messages…'}</p>
+          )}
+          {!failed && !rows.length && (
+            <p>
+              {ko
+                ? '아직 대화가 없어요. 아래에서 메시지를 보낼 팀원을 선택하세요.'
+                : 'Choose a teammate below to start the conversation.'}
+            </p>
+          )}
+          {rows.map((row) => {
+            const request = row.request;
+            if (request?.state === 'pending') return byTask.get(request.taskId)?.node;
+            const sender = byId.get(row.from);
+            const mine = row.from === 'human';
+            const text = chatText(row.text).trim();
+            const subject = chatText(row.subject ?? '').trim();
+            const date = new Date(row.ts);
+            return (
+              <article key={row.id} data-from={row.from} data-to={row.to} data-mine={mine}>
+                <aside className="team-avatar">
                   {sender ? (
-                    <button
-                      type="button"
-                      title={ko ? sender.name + '에게 보내기' : 'Message ' + sender.name}
-                      onClick={() => select(sender.id)}
-                    >
-                      {sender.name}
-                    </button>
+                    <SpritePortrait character={sender.character} size={30} />
                   ) : (
-                    <strong>{name(row.from)}</strong>
+                    name(row.from).slice(0, 1)
                   )}
-                  <LuArrowRight aria-hidden />
-                  <span>{name(row.to)}</span>
-                  {row.ts > 0 && (
-                    <time title={date.toLocaleString()}>
-                      {date.toDateString() !== today &&
-                        date.toLocaleDateString(i18n.language, { month: 'short', day: 'numeric' }) + ' '}
-                      {clockOf(row.ts).slice(0, 5)}
-                    </time>
+                </aside>
+                <section>
+                  <div className="team-byline">
+                    {sender ? (
+                      <button
+                        type="button"
+                        title={ko ? sender.name + '에게 보내기' : 'Message ' + sender.name}
+                        onClick={() => select(sender.id)}
+                      >
+                        {sender.name}
+                      </button>
+                    ) : (
+                      <strong>{name(row.from)}</strong>
+                    )}
+                    <LuArrowRight aria-hidden />
+                    <span>{name(row.to)}</span>
+                    {row.ts > 0 && (
+                      <time title={date.toLocaleString()}>
+                        {date.toDateString() !== today &&
+                          date.toLocaleDateString(i18n.language, { month: 'short', day: 'numeric' }) + ' '}
+                        {clockOf(row.ts).slice(0, 5)}
+                      </time>
+                    )}
+                  </div>
+                  {request ? (
+                    <div className="team-history">
+                      <button onClick={() => openTask(request.taskId)}>
+                        {request.state === 'answered'
+                          ? ko
+                            ? '답변 완료'
+                            : 'Answered'
+                          : request.state === 'dismissed'
+                            ? ko
+                              ? '요청 닫음'
+                              : 'Dismissed'
+                            : ko
+                              ? '작업 완료'
+                              : 'Task closed'}{' '}
+                        · {subject}
+                      </button>
+                      <Bubble text={text} ko={ko} />
+                      {request.answer && (
+                        <div className="team-answer">
+                          <strong>{name('human')}</strong>
+                          <Bubble
+                            text={
+                              ko ? request.answer.replace('\n\nNote: ', '\n\n추가 의견 · ') : request.answer
+                            }
+                            ko={ko}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <>
+                      {subject && !text.startsWith(subject) && (
+                        <div className="team-subject">
+                          <MarkdownPreview source={subject} variant="card" />
+                        </div>
+                      )}
+                      <Bubble text={text || subject} ko={ko} />
+                    </>
                   )}
-                </div>
-                {subject && !text.startsWith(subject) && <strong className="team-subject">{subject}</strong>}
-                <Bubble text={text || subject} ko={ko} />
-                {row.status && <small>{statuses[row.status]}</small>}
-                {row.delivery && (
-                  <button className="studio-action" onClick={() => row.delivery && onOutput(row.delivery)}>
-                    {ko ? '결과물 열기' : 'Open outputs'} →
-                  </button>
-                )}
-              </section>
-            </article>
-          );
-        })}
-      </div>
-      <footer>
+                  {row.status && <small>{statuses[row.status]}</small>}
+                  {row.delivery && (
+                    <button className="studio-action" onClick={() => row.delivery && onOutput(row.delivery)}>
+                      {ko ? '결과물 열기' : 'Open outputs'} →
+                    </button>
+                  )}
+                </section>
+              </article>
+            );
+          })}
+          {cards.filter((card) => card.closed).map((card) => card.node)}
+        </div>
+      )}
+      <footer hidden={requestsOnly}>
         <div className="team-recipients" role="group" aria-label={ko ? '받는 사람' : 'Recipient'}>
           <small>{ko ? '받는 사람' : 'To'}</small>
           {agents.map((a) => (

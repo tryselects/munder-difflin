@@ -1,3 +1,4 @@
+import { MarkdownPreview } from '@/markdown/MarkdownPreview';
 import { LuArrowLeft } from 'react-icons/lu';
 import { chatSessionStart, useStudioMail } from './useStudioMail';
 import { conversationRows, pendingDispatches, studioTimeline, type StudioMail } from '@shared/studioChat';
@@ -46,11 +47,12 @@ type ChatProps = { agent: Agent; onOutput: (delivery: StudioMail) => void };
 
 export function Bubble({ text, ko }: { text: string; ko: boolean }) {
   const [expanded, setExpanded] = useState(false);
-  const preview = text.replace(/\/Users\/[^/\n]+\/[^\n]*?\/outputs\/(?:[^/\s]+\/)+([^/\s]+)/g, '$1');
-  const long = text !== preview || text.length > 180 || text.split('\n').length > 5;
+  const long = text.length > 600 || text.split('\n').length > 14;
   return (
-    <div dir="auto">
-      <span className={long && !expanded ? 'studio-excerpt' : undefined}>{expanded ? text : preview}</span>
+    <div dir="auto" className="office-chat-message">
+      <div className={long && !expanded ? 'studio-excerpt' : undefined}>
+        <MarkdownPreview source={text} variant="card" />
+      </div>
       {long && (
         <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
           {expanded ? (ko ? '접기' : 'Less') : ko ? '더 보기' : 'Read more'}
@@ -129,7 +131,7 @@ function Conversation({
                   <small>
                     {name(m.from)} → {name(m.to)} · {clockOf(Date.parse(m.created_at))}
                   </small>
-                  {m.subject || m.act}
+                  <MarkdownPreview source={m.subject || m.act} variant="card" />
                 </section>
               ))}
             </details>
