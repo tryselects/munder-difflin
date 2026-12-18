@@ -42,6 +42,7 @@ export interface HiveTask {
   alias?: string;
   title: string;
   description?: string;
+  conversation?: string;
   assignee?: string;
   status: 'todo' | 'doing' | 'blocked' | 'done';
   dependsOn: string[];
@@ -142,6 +143,7 @@ export function parseTasks(raw: unknown): HiveTask[] {
       ...(typeof t.alias === 'string' && t.alias ? { alias: t.alias } : {}),
       title: typeof t.title === 'string' ? t.title : '(untitled)',
       description: typeof t.description === 'string' ? t.description : undefined,
+      conversation: [t.conversation, t.conversationId, t.conversation_id].find((v): v is string => typeof v === "string" && !!v),
       assignee: typeof t.assignee === 'string' ? t.assignee : undefined,
       status: (['todo', 'doing', 'blocked', 'done'] as const).includes(t.status as Status)
         ? (t.status as Status) : 'todo',

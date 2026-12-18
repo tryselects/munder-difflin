@@ -68,3 +68,89 @@ test('supports loose files and manually named folders', () => {
   assert.equal(projects.length, 2);
   assert.equal(projects.find((p) => p.key === 'episode').entries.length, 2);
 });
+
+const { latestOutputs, workOrders, subtitleCues } = require('./load-ts.cjs')('src/shared/studioLibrary.ts');
+test('gallery keeps the latest version of every film, not an earlier delivery or its review artifacts', () => {
+  const v11 = file('editor/conv-a/v11/my film-v11.mp4');
+  const second = file('editor/conv-a/v02/second-v02.mp4');
+  const [g] = outputProjects(
+    [v2, v10, v11, second, file('reviewer/conv-a/v10/check.md')],
+    [delivery],
+    owners,
+  );
+  assert.deepEqual(
+    latestOutputs(g)
+      .map((e) => e.file.id)
+      .sort(),
+    [second.id, v11.id].sort(),
+  );
+  assert.equal(g.entries.length, 5);
+});
+test('orders join by exact conversation or folder, never by channel or recency', () => {
+  const groups = outputProjects(
+    [
+      v10,
+      file('editor/conv-aa/v01/other.mp4'),
+      file('editor/long-123/v01/third.mp4'),
+      file('channel-research/demo/채널 분석 보고서.md'),
+    ],
+    [],
+    owners,
+  );
+  const steps = [
+    'conv-a · notes',
+    'conv-a · brief',
+    'conv-aa · brief',
+    'long-123 · brief',
+    'conv-research · outputs/channel-research/demo/',
+    '',
+  ].map((description, i) => ({
+    id: String(i),
+    title: 'Channel | Step ' + i,
+    description,
+    status: i ? 'done' : 'blocked',
+    createdAt: '2026-01-01',
+  }));
+  const jobs = workOrders(steps, groups);
+  assert.equal(jobs.length, 5);
+  assert.equal(jobs[0].status, 'blocked');
+  assert.deepEqual(
+    jobs.map((j) => j.related.map((g) => g.key)),
+    [['conv-a'], ['conv-aa'], ['long-123'], ['channel-research/demo'], []],
+  );
+  assert.equal(jobs[0].items.length, 2);
+});
+test('reads multiline SRT and WebVTT cue starts and skips invalid blocks', () => {
+  assert.deepEqual(
+    subtitleCues(
+      'WEBVTT\r\n\r\n1\r\n00:00:03,456 --> 00:00:04,000\r\n첫\r\n장면\r\n\r\n00:11.010 --> 00:13.090\r\n<b>두 번째</b>\n\ninvalid',
+    ),
+    [
+      { at: 3.456, text: '첫 장면' },
+      { at: 11.01, text: '두 번째' },
+    ],
+  );
+});
+
+test('a review file attached to a delivery stays in the inspector, not the gallery', () => {
+  const review = file('editor/conv-a/v10/검수.md');
+  const [group] = outputProjects(
+    [v10, review],
+    [{ ...delivery, body: delivery.body + ' outputs/' + review.relative }],
+    owners,
+  );
+  assert.equal(group.sections.review[0].file, review);
+  assert.deepEqual(
+    latestOutputs(group).map((entry) => entry.file),
+    [v10],
+  );
+});
+
+test('working notes stay accessible in a film but standalone documents remain visible', () => {
+  const notes = [file('writer/conv-a/title-v1.md'), file('researcher/conv-a/selection-v1.md')];
+  const [film] = outputProjects([v10, ...notes], [delivery], owners);
+  assert.equal(film.entries.length, 3);
+  assert.deepEqual(latestOutputs(film).map((entry) => entry.file), [v10]);
+  const [docs] = outputProjects(notes, [], owners);
+  assert.equal(latestOutputs(docs).length, 2);
+});

@@ -31,7 +31,7 @@ function version(path: string) {
   return Number(matches.at(-1)?.[1] ?? 0);
 }
 
-export function mentionsFile(message: StudioMail, file: OfficeOutput) {
+export function mentionsFile(message: Pick<StudioMail, 'body'>, file: OfficeOutput) {
   const path = 'outputs/' + file.relative;
   const i = message.body.indexOf(path);
   if (i < 0) return false;
@@ -95,14 +95,13 @@ export function outputProjects(files: OfficeOutput[], mail: StudioMail[], owners
         previous: [],
       };
       // Only demote earlier cuts of the same film, never a second deliverable.
-      const series = (file: OfficeOutput) => file.relative.replace(/(^|[\/_. -])v\d+(?=[\/_. -]|$)/gi, '$1v');
       const older = entries.filter(
         (e) =>
           e.file.kind === 'video' &&
           !e.delivered &&
           e.version &&
           e.version < primary.version &&
-          series(e.file) === series(primary.file),
+          outputSeries(e.file) === outputSeries(primary.file),
       );
       const folders = older
         .map((e) => e.file.relative.slice(0, e.file.relative.lastIndexOf('/') + 1))
@@ -140,4 +139,118 @@ export function outputProjects(files: OfficeOutput[], mail: StudioMail[], owners
       };
     })
     .sort((a, b) => b.modified - a.modified);
+}
+
+export type OutputGroup = ReturnType<typeof outputProjects>[number];
+export type OutputEntry = OutputGroup['entries'][number];
+
+export function outputSeries(file: OfficeOutput) {
+  return file.relative.replace(/(^|[\/_. -])v\d+(?=[\/_. -]|$)/gi, '$1v');
+}
+
+// Version numbers are local to a deliverable, not to the entire conversation.
+export function latestOutputs(group: OutputGroup) {
+  const newest = new Map<string, OutputEntry>();
+  for (const entry of group.entries) {
+    const key = outputSeries(entry.file);
+    const prev = newest.get(key);
+    if (
+      !prev ||
+      entry.version > prev.version ||
+      (entry.version === prev.version && entry.file.modified > prev.file.modified)
+    )
+      newest.set(key, entry);
+  }
+  const current = [...newest.values()].filter((e) => !e.file.relative.includes('/references/'));
+  if (group.run)
+    return group.sections.reports.length ? group.sections.reports.slice(0, 1) : current.slice(0, 1);
+  if (!group.key || !current.some((e) => e.file.kind === 'video')) return current;
+  // Verification artifacts and working files remain available from the inspector.
+  const review = new Set(group.sections.review);
+  const hasEditorSrt = current.some(({ file }) => /^editor\/.*\.srt$/i.test(file.relative));
+  return current.filter((entry) => {
+    const { file, delivered } = entry;
+    if (file.kind === 'video' || file.kind === 'audio') return true;
+    if (review.has(entry)) return false;
+    if (file.kind === 'image') return !/(frames|대조|layout)/i.test(outputName(file));
+    if (/\.(srt|vtt)$/i.test(file.relative))
+      return !(hasEditorSrt && /^copywriter\/.*\.srt$/i.test(file.relative));
+    if (!delivered && /^(title|selection)(?:[-_. ]v\d+)?\.md$/i.test(outputName(file))) return false;
+    return delivered || !/\/v\d+\//i.test(file.relative);
+  });
+}
+
+interface WorkStep {
+  id: string;
+  title: string;
+  description?: string;
+  result?: string;
+  status: 'todo' | 'doing' | 'done' | 'blocked';
+  createdAt: string;
+  updatedAt?: string;
+  conversation?: string;
+}
+export function workOrders<T extends WorkStep>(steps: T[], groups: OutputGroup[]) {
+  const byId = new Map<string, T[]>();
+  const known = new Map(groups.filter((g) => g.key).map((g) => [g.key, g]));
+  for (const step of steps) {
+    const info = step.description ?? '';
+    const prefix = info.split(/\s+·\s+/)[0].trim();
+    const conv = step.conversation || info.match(/\bconv-[\w-]+/)?.[0];
+    const slug =
+      /^[\w-]+$/.test(prefix) && (known.has(prefix) || (prefix.includes('-') && info.includes(' · ')))
+        ? prefix
+        : undefined;
+    const key = conv || slug || 'task:' + step.id;
+    const items = byId.get(key) ?? [];
+    items.push(step);
+    byId.set(key, items);
+  }
+  return [...byId]
+    .map(([id, items]) => {
+      const direct = known.get(id);
+      const paths = items.map((t) => [t.description, t.result].join(' ')).join('\n');
+      const related = direct
+        ? [direct]
+        : groups.filter(
+            (g) =>
+              g.key &&
+              (g.run
+                ? paths.includes('outputs/' + g.key + '/')
+                : g.entries.some((e) => mentionsFile({ body: paths }, e.file))),
+          );
+      const statuses = items.map((t) => t.status);
+      const status: WorkStep['status'] = statuses.includes('blocked')
+        ? 'blocked'
+        : statuses.every((s) => s === 'done')
+          ? 'done'
+          : statuses.some((s) => s !== 'todo')
+            ? 'doing'
+            : 'todo';
+      const prefix = items[0].title.split(/\s*[|｜]\s*/)[0];
+      const label = items.every((t) => t.title.split(/\s*[|｜]\s*/)[0] === prefix) ? prefix : items[0].title;
+      const title = related.find((g) => g.run)?.title.split(' · ')[0] || label;
+      const modified = Math.max(...items.map((t) => Date.parse(t.updatedAt || t.createdAt) || 0));
+      return { id, items, related, status, title, modified };
+    })
+    .sort((a, b) => Number(a.status === 'done') - Number(b.status === 'done') || b.modified - a.modified);
+}
+
+export function subtitleCues(text: string) {
+  const rows: { at: number; text: string }[] = [];
+  const timestamp = /(?:(\d+):)?(\d{2}):(\d{2})[.,](\d{3})\s+-->/;
+  for (const block of text.replace(/\r/g, '').split(/\n\s*\n/)) {
+    const lines = block.split('\n');
+    const index = lines.findIndex((l) => timestamp.test(l));
+    if (index < 0) continue;
+    const [, h, m, s, ms] = lines[index].match(timestamp)!;
+    const body = lines
+      .slice(index + 1)
+      .join(' ')
+      .replace(/<[^>]+>/g, '')
+      .trim();
+    if (body)
+      rows.push({ at: Number(h || 0) * 3600 + Number(m) * 60 + Number(s) + Number(ms) / 1000, text: body });
+  }
+  return rows;
 }

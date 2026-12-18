@@ -37,6 +37,7 @@ import { TeamChat } from './TeamChat';
 import { OfficeOutputs } from './OfficeOutputs';
 import './officeWorkspace.css';
 import './studioPanels.css';
+import './outputBrowser.css';
 
 const icons = {
   office: LuHouse,
@@ -93,6 +94,10 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
     (a) => !a.exit && !a.sleeping && ['working', 'thinking', 'compacting'].includes(a.status),
   ).length;
   const [delivery, setDelivery] = useState<StudioMail>();
+  const [focusedJob, focusJob] = useState<string>();
+  const [reviewing, review] = useState(false);
+  const [browserKey, resetBrowser] = useState(0);
+  const [widths, setWidths] = useState<Record<string, number>>({});
   const [query, setQuery] = useState('');
   const [collapsed, collapse] = useState(viewport < 1060);
   const search = useRef<HTMLInputElement>(null);
@@ -110,6 +115,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
       : undefined;
   const openOutput = (m: StudioMail) => {
     setDelivery(m);
+    resetBrowser((k) => k + 1);
     navigate('outputs');
   };
   const teamChat = !developer && request?.tab === 'chat';
@@ -130,6 +136,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
       )
         return;
       e.preventDefault();
+      setShowLabels(true);
       collapse(false);
       requestAnimationFrame(() => search.current?.focus());
     };
@@ -151,6 +158,10 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
         aria-current={page === key ? 'page' : undefined}
         onClick={() => {
           setQuery('');
+          if (key === 'tasks') {
+            focusJob(undefined);
+            resetBrowser((k) => k + 1);
+          }
           navigate(key);
         }}
       >
@@ -160,27 +171,57 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
       </button>
     );
   };
-  const rail = collapsed ? 58 : Math.min(224, Math.max(174, viewport * 0.16));
-  const side = Math.min(width, Math.max(320, viewport - rail - 390));
+
+  const browsing = page === 'outputs' || (!developer && page === 'tasks');
+  const layout = reviewing ? 'review' : page === 'tasks' ? 'tasks' : 'gallery';
+  const [showLabels, setShowLabels] = useState(false);
+  const compact = browsing && !developer && !showLabels;
+  const folded = compact || collapsed;
+  const rail = compact ? 74 : folded ? 58 : Math.min(224, Math.max(174, viewport * 0.16));
+  const room = viewport - rail;
+  const preferred =
+    layout === 'review'
+      ? Math.min(1020, Math.max(630, room * 0.64))
+      : layout === 'gallery'
+        ? Math.min(820, room * 0.53)
+        : Math.min(680, room * 0.46);
+  const side = Math.min(
+    browsing ? Math.max(320, widths[layout] ?? Math.round(preferred)) : width,
+    Math.max(320, room - 390),
+  );
+  const gallery = () => {
+    setDelivery(undefined);
+    navigate('outputs');
+  };
+  const related = (id: string) => {
+    focusJob(id);
+    navigate('tasks');
+  };
   const settings = label('Settings', '설정');
   const teamMonitor = label('Team monitor', '팀 모니터');
   const back = label('Back to team monitor', '팀 모니터로 돌아가기');
   return (
     <div className="office-layout">
-      <nav className={'office-nav' + (collapsed ? ' folded' : '')} style={{ width: rail }}>
+      <nav
+        className={'office-nav' + (compact ? ' folded compact' : folded ? ' folded' : '')}
+        style={{ width: rail }}
+      >
         <div className="office-nav-head">
           <button
             title={label('Toggle sidebar', '메뉴 접기 / 펼치기')}
             onClick={() => {
-              collapse(!collapsed);
+              if (browsing && !developer) {
+                setShowLabels(compact);
+                collapse(false);
+              } else collapse(!collapsed);
               setQuery('');
             }}
           >
             <LuPanelLeft />
           </button>
-          {!collapsed && <strong>{label('Workspace', '워크스페이스')}</strong>}
+          {!folded && <strong>{label('Workspace', '워크스페이스')}</strong>}
         </div>
-        {!collapsed && (
+        {!folded && (
           <label className="office-search">
             <LuSearch />
             <input
@@ -241,6 +282,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
               onClick={() => {
                 setQuery('');
                 setDelivery(undefined);
+                resetBrowser((k) => k + 1);
                 navigate('outputs');
               }}
             >
@@ -303,16 +345,22 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
       </div>
       <SidebarSplitter
         width={side}
-        onChange={resize}
+        onChange={browsing ? (px) => setWidths((old) => ({ ...old, [layout]: px })) : resize}
         viewportWidth={viewport - rail}
         max={viewport - rail - 390}
       />
       <aside className="office-right" style={{ width: side }}>
         {page && leader && (
           <section className="office-command" data-active={page}>
-            {page === 'outputs' ? (
+            {browsing ? (
               <OfficeOutputs
-                delivery={delivery}
+                key={page + ':' + browserKey}
+                delivery={page === 'outputs' ? delivery : undefined}
+                taskMode={page === 'tasks'}
+                focusedJob={focusedJob}
+                onReview={review}
+                onRelated={developer ? undefined : related}
+                onGallery={gallery}
                 agents={agents}
                 leader={leader}
                 onDispatch={() => navigate('floor')}
