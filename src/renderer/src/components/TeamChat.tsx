@@ -230,19 +230,21 @@ export function TeamChat({
       <footer hidden={requestsOnly}>
         <div className="team-recipients" role="group" aria-label={ko ? '받는 사람' : 'Recipient'}>
           <small>{ko ? '받는 사람' : 'To'}</small>
-          {agents.map((a) => (
-            <button
-              key={a.id}
-              type="button"
-              data-recipient={a.id}
-              title={a.name + ' · ' + a.description}
-              aria-pressed={target?.id === a.id}
-              onClick={() => select(a.id)}
-            >
-              {a.name}
-              {a.isGod && (ko ? ' · 팀장' : ' · Team lead')}
-            </button>
-          ))}
+          {agents.map((a) => {
+            const role = a.isGod ? (ko ? '팀장' : 'Team lead') : a.description?.split(' · ')[0].trim();
+            return (
+              <button
+                key={a.id}
+                type="button"
+                data-recipient={a.id}
+                title={[a.name, a.description].filter(Boolean).join(' · ')}
+                aria-pressed={target?.id === a.id}
+                onClick={() => select(a.id)}
+              >
+                <span>{role ? a.name + ' · ' + role : a.name}</span>
+              </button>
+            );
+          })}
         </div>
         {target ? (
           <MessageQueueComposer key={target.id} agent={target} chat />

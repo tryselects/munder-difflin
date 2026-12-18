@@ -610,10 +610,15 @@
   margin-inline-end: 4px;
 }
 .team-chat .team-recipients button[data-recipient] {
+  max-width: min(100%, 16em);
   border-radius: 6px;
   padding: 5px 7px;
-  overflow-wrap: anywhere;
   background: var(--cth-cream-200);
+}
+.team-recipients button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .team-chat .team-recipients button[data-recipient]:is(:hover, [aria-pressed='true']) {
   color: var(--office-green);
