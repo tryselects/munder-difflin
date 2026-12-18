@@ -1,3 +1,4 @@
+import type { TeamDocument, TeamEdit, TeamFile, TeamProfile, TeamRoutes } from '../shared/teamDocuments';
 import type { StudioDoc, StudioAction, StudioId, StudioSetup, StudioState, StudioTurn } from '../shared/studio';
 import type { IntegrationActivityItem, IntegrationActivityKey } from '../shared/integrationActivity';
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
@@ -1089,6 +1090,24 @@ const api = {
 
   // ─── Hive (multi-agent coordination) ─────────────────────────────────────
   wakeAgent: (id: string): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('hive:wake', id),
+  teamProfile: (id: string): Promise<TeamProfile> => ipcRenderer.invoke('team:profile', id),
+  teamRead: (id: string, key: TeamFile): Promise<TeamDocument> => ipcRenderer.invoke('team:read', id, key),
+  teamSave: (id: string, key: TeamFile, edit: TeamEdit): Promise<TeamDocument> =>
+    ipcRenderer.invoke('team:save', id, key, edit),
+  teamContext: (id: string): Promise<string | null> => ipcRenderer.invoke('team:context', id),
+  teamRoutes: async (): Promise<TeamRoutes> => {
+    try {
+      return await ipcRenderer.invoke('team:routes');
+    } catch (error) {
+      // In a local build a renderer refresh can precede a main process restart.
+      // Keep existing production requests working until the office restarts.
+      if (!String(error).includes("No handler registered for 'team:routes'")) throw error;
+      const skills: LocalSkill[] = await ipcRenderer.invoke('skills:local');
+      const bundled = skills.find(s => s.scope === 'bundled' && s.name === 'channel-research');
+      if (!bundled) throw error;
+      return { channel: bundled.path, instructions: '' };
+    }
+  },
   hiveRegistry: (): Promise<HiveRegistry> => ipcRenderer.invoke('hive:registry'),
   /** Persist a hire/job role to hive registry.json + identity.md (no respawn). */
   hivePatchAgentRole: (id: string, role: string): Promise<{ ok: boolean; error?: string }> =>

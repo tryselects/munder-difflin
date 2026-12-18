@@ -565,9 +565,13 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
     let body = dispatchText.trim();
     if (!body) return;
     if (!developer && usesReference(body)) {
-      const skills = await window.cth.skillsLocal().catch(() => []);
-      const skill = skills.find((s) => s.scope === 'bundled' && s.name === 'channel-research');
-      body += referenceBrief(skill?.path || 'channel-research');
+      try {
+        const routes = await window.cth.teamRoutes();
+        body += referenceBrief(routes.channel) + routes.instructions;
+      } catch {
+        setDispatchMsg(ko ? '팀 스킬을 불러올 수 없어요.' : 'Could not load team skills.');
+        return;
+      }
     }
     if (!developer && deliver) {
       const folder = await window.cth.outputFolder().catch(() => null);

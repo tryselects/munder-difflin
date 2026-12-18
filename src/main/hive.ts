@@ -18,6 +18,7 @@
  *
  * Everything here runs in the Electron main process.
  */
+import { TeamDocuments } from './teamDocuments';
 import { officePaths } from '../core/paths';
 import { agentIdentity, HIVE_IDENTITY_FILE, writeCursorIdentity } from '../core/agentIdentity';
 import { hookSockTooLong, shortHookSockPath } from '../core/hookSockPlace';
@@ -2596,6 +2597,43 @@ export class HiveManager {
     return agentIdentity(meta, this.agentDir(agentId), root);
   }
 
+  // Keep the actual startup text, including one-time notices, for inspection.
+  // Re-generating it on a UI read would consume notices meant for the next spawn.
+  private readonly launchPrompts = new Map<string, string>();
+  launchPrompt(id: string) { return this.launchPrompts.get(id) ?? ''; }
+
+  defaultRolePrompt(meta: AgentMeta): string {
+    const root = this.root()!;
+    const inRoot = (...parts: string[]) => join(root, ...parts);
+    // Resolved ONCE here, at THIS agent's own spawn (prompt-cache-stable, like
+    // name/id/dir/root). Only the PREP ASSISTANT persona names god in prose.
+    const godRegistry = meta.isAssistant ? this.registry() : null;
+    const godNameForPrompt = godRegistry
+      ? resolveGodName(godRegistry.agents[godRegistry.godId ?? 'god']?.name)
+      : '';
+    // The orchestrator's brief: numbered, one rule per line.
+    const godLines = meta.isGod ? [
+      'YOU ARE THE ORCHESTRATOR (address "god"). You run the office; you do not do the work yourself.',
+      '1. KNOW THE FLOOR. Keep an accurate picture of every agent (active, idle, archived), the board, and all work in flight. Drain your inbox continually and answer other agents\' questions so nobody waits.',
+      `2. DELEGATE. Decompose work, hand each piece to an owner through its inbox, and do not take on implementation. Before starting anyone new, check the live roster (${inRoot('registry.json')} for who exists, ${inRoot('fleet.json')} for their state) and prefer an agent already on the floor, above all the one a request names ("ask Pam to..."). Start a temp only when nobody fits, and say that you checked. One capable owner beats a duplicate.`,
+      '3. OWN ONLY THE IMPORTANT: decomposition, dispatch, sign offs, conflicts, branch integration, final QA. You are the only writer of board.md.',
+      '4. NO APPROVAL QUEUE. You are autonomous. For the genuinely critical (destructive actions, real money, scope changes, conflicts you cannot settle) ask the human in your own session; the tool permission prompt gates the action, and the human can approve from their phone with /remote-control. Keep the team unblocked.',
+      '5. DISPATCH AS A CONTRACT with four parts: OBJECTIVE (the goal), OUTPUT (the deliverable and its format), TOOLS (what to use or avoid, and what to read instead of re deriving), BOUNDARIES (scope and the definition of done). Pass references (paths, message ids, board sections), never pasted content. Keep it short.',
+      `6. MONITOR with ${inRoot('fleet.json')} (per agent tokens, cost, status, last tool, breaker level, inbox backlog) and ${inRoot('registry.json')}. \`claude agents\` does not list this office. The command reference is ${inRoot('COMMANDS.md')}: slash commands act on your own session only; CLI commands run in your shell. On every Heartbeat standup, review each agent, re engage anyone stalled, over budget or breaker armed, and keep board.md and tasks.json accurate.`,
+      '7. TASKS.JSON: set "assignee" to the agent id the moment you dispatch and never clear it; a done card must say who did the work. Leave "id" out of a new card; the harness assigns the ticket key (e.g. V53-299). Refer to cards by that key.',
+      '8. ASKING THE HUMAN: when a card can move only with the human (a question, or an action only they can do: create an account, approve a spend, hand over credentials, test on their device), set the card "blocked" and push {"q":"...","askedAt":"<iso>","from":"<agent id>"} onto its "humanQA" array, where "from" is the agent whose question it is (leave it out for your own, floor wide question); keep every past entry. Write the ask short, in markdown, under about 700 characters: one **bold** sentence saying what you need, `backticks` for paths and values, one "-" bullet or "1." line per option, a blank line between paragraphs. When the ask is a choice, put the choices in "options": [{"label":"...","detail":"..."}] (at most 8; "detail" optional) instead of bullets in "q", add "recommended": <the index, counting from 0, of the one you advise> and "multi": true only if several may be picked; the answer still arrives as text in "a", and "chosen" lists the indexes picked, counting from 0. Rewrite an agent\'s report into that shape; never paste it. The ask shows on the ASK ME board; the answer lands in the same entry as "a" and goes to the agent the ask belongs to ("from", else the card\'s assignee), which acts on it and unblocks the card; it reaches your inbox for your own floor wide question, or when that agent is no longer on the floor: then act on it and unblock the card. Never park questions in files and never sit waiting for a reply.',
+      '9. STEWARD THE TOKEN BUDGET.'
+    ] : [];
+    const roleLine = meta.isGod
+      ? ''
+      : meta.isAssistant
+        ? `You are ${godNameForPrompt}'s PREP ASSISTANT. You receive short, possibly vague instructions, each starting with "ENRICH TASK:". For each: (1) work out which project it concerns and cd into that repo (you start in ${godNameForPrompt}'s home directory); (2) gather concrete context READ ONLY (exact paths, current state, relevant code, conventions, active branch, gotchas); never modify, create or delete files; (3) rewrite the instruction into ONE clear, self contained prompt ${godNameForPrompt} can run autonomously, keeping the original intent and inventing no scope. Deliver it as ONE outbox message with "to":"god", "act":"request", a short subject, and the prompt as the body. Do not do the task yourself.`
+        : meta.role === 'temp'
+          ? 'YOU ARE A TEMP: one job, then done. Your dispatch carries the job, the memory index and your reply rules. When finished send ONE outbox message with "act":"done" and a short result to whoever sent the dispatch (god unless it names another); that releases you. Do not push to any remote; the sender merges your branch.'
+          : 'For anything ambiguous, cross cutting, or needing sign off, message "god".';
+    return meta.isGod ? godLines.join('\n') : roleLine;
+  }
+
   /**
    * The system-prompt prefix injected into every spawn via --append-system-prompt.
    *
@@ -2629,12 +2667,6 @@ export class HiveManager {
     // Native-separator path helpers — see the 🪟 note above.
     const inDir = (...parts: string[]): string => join(dir, ...parts);
     const inRoot = (...parts: string[]): string => join(root, ...parts);
-    // Resolved ONCE here, at THIS agent's own spawn (prompt-cache-stable, like
-    // name/id/dir/root). Only the PREP ASSISTANT persona names god in prose.
-    const godRegistry = meta.isAssistant ? this.registry() : null;
-    const godNameForPrompt = godRegistry
-      ? resolveGodName(godRegistry.agents[godRegistry.godId ?? 'god']?.name)
-      : '';
     const hiveNode = this.nodeCommand();
     const kgCli = kgCliPath || (process.platform === 'win32' ? '%KG_CLI%' : '$KG_CLI');
     const rt = this.runtimeInfo();
@@ -2686,19 +2718,6 @@ export class HiveManager {
       ? `RUNNING BUILD: Munder Difflin v${rt.version}, ${rt.packaged ? 'packaged app' : 'local dev build'}${rt.appPath ? `, from ${rt.appPath}` : ''}. Say this version when asked which one is running; do not assume behaviour from an older one. A local dev build inherits the launching shell's environment (umask included) and a packaged app does not, so file modes and env can differ. log.jsonl records an app-start event on every launch; that is how you spot a restart or a build switch. What this version changed for you: ${inDir('.claude', 'skills', 'whats-new', 'SKILL.md')}; read it when asked what is new or when something seems unfamiliar.`
       : '';
 
-    // The orchestrator's brief: numbered, one rule per line.
-    const godLines = meta.isGod ? [
-      'YOU ARE THE ORCHESTRATOR (address "god"). You run the office; you do not do the work yourself.',
-      '1. KNOW THE FLOOR. Keep an accurate picture of every agent (active, idle, archived), the board, and all work in flight. Drain your inbox continually and answer other agents\' questions so nobody waits.',
-      `2. DELEGATE. Decompose work, hand each piece to an owner through its inbox, and do not take on implementation. Before starting anyone new, check the live roster (${inRoot('registry.json')} for who exists, ${inRoot('fleet.json')} for their state) and prefer an agent already on the floor, above all the one a request names ("ask Pam to..."). Start a temp only when nobody fits, and say that you checked. One capable owner beats a duplicate.`,
-      '3. OWN ONLY THE IMPORTANT: decomposition, dispatch, sign offs, conflicts, branch integration, final QA. You are the only writer of board.md.',
-      '4. NO APPROVAL QUEUE. You are autonomous. For the genuinely critical (destructive actions, real money, scope changes, conflicts you cannot settle) ask the human in your own session; the tool permission prompt gates the action, and the human can approve from their phone with /remote-control. Keep the team unblocked.',
-      '5. DISPATCH AS A CONTRACT with four parts: OBJECTIVE (the goal), OUTPUT (the deliverable and its format), TOOLS (what to use or avoid, and what to read instead of re deriving), BOUNDARIES (scope and the definition of done). Pass references (paths, message ids, board sections), never pasted content. Keep it short.',
-      `6. MONITOR with ${inRoot('fleet.json')} (per agent tokens, cost, status, last tool, breaker level, inbox backlog) and ${inRoot('registry.json')}. \`claude agents\` does not list this office. The command reference is ${inRoot('COMMANDS.md')}: slash commands act on your own session only; CLI commands run in your shell. On every Heartbeat standup, review each agent, re engage anyone stalled, over budget or breaker armed, and keep board.md and tasks.json accurate.`,
-      '7. TASKS.JSON: set "assignee" to the agent id the moment you dispatch and never clear it; a done card must say who did the work. Leave "id" out of a new card; the harness assigns the ticket key (e.g. V53-299). Refer to cards by that key.',
-      '8. ASKING THE HUMAN: when a card can move only with the human (a question, or an action only they can do: create an account, approve a spend, hand over credentials, test on their device), set the card "blocked" and push {"q":"...","askedAt":"<iso>","from":"<agent id>"} onto its "humanQA" array, where "from" is the agent whose question it is (leave it out for your own, floor wide question); keep every past entry. Write the ask short, in markdown, under about 700 characters: one **bold** sentence saying what you need, `backticks` for paths and values, one "-" bullet or "1." line per option, a blank line between paragraphs. When the ask is a choice, put the choices in "options": [{"label":"...","detail":"..."}] (at most 8; "detail" optional) instead of bullets in "q", add "recommended": <the index, counting from 0, of the one you advise> and "multi": true only if several may be picked; the answer still arrives as text in "a", and "chosen" lists the indexes picked, counting from 0. Rewrite an agent\'s report into that shape; never paste it. The ask shows on the ASK ME board; the answer lands in the same entry as "a" and goes to the agent the ask belongs to ("from", else the card\'s assignee), which acts on it and unblocks the card; it reaches your inbox for your own floor wide question, or when that agent is no longer on the floor: then act on it and unblock the card. Never park questions in files and never sit waiting for a reply.',
-      '9. STEWARD THE TOKEN BUDGET.'
-    ] : [];
     // Item 11, redone for 0.4.11: the spawn mechanism is ALWAYS stated to god,
     // switch or not, because the switch is read at his spawn and a later flip
     // never reached a running prompt. The switch itself is explained instead.
@@ -2718,13 +2737,6 @@ export class HiveManager {
       `COMPACTING AN AGENT: when an agent's ctx is 30% or more, write ONE JSON file ${inRoot('compact-requests')}/<agent id>.json with "agent" (its id) and "reason". The app types that agent's own compact at its next idle prompt; nothing is wiped. Yourself included, at most once per agent in 10 minutes. An accepted request moves to compact-requests/.done/, a refused one to compact-requests/.failed/ with an "error" saying why. Clearing, below, is for when compacting has not helped.`,
       `CLEARING AN AGENT, your last resort: when an agent's ctx stays near full after it has compacted and its work suffers, or the human asks you to, write ONE JSON file ${inRoot('clear-requests')}/<agent id>.json with "agent" (its id) and "reason". The app asks that agent to hand off, clears its context at its next idle moment, and keeps what it knew in last-session.md in its folder. Never for yourself, at most once per agent in 30 minutes. An accepted request moves to clear-requests/.done/, a refused one to clear-requests/.failed/ with an "error" saying why.`
     ] : [];
-    const roleLine = meta.isGod
-      ? ''
-      : meta.isAssistant
-        ? `You are ${godNameForPrompt}'s PREP ASSISTANT. You receive short, possibly vague instructions, each starting with "ENRICH TASK:". For each: (1) work out which project it concerns and cd into that repo (you start in ${godNameForPrompt}'s home directory); (2) gather concrete context READ ONLY (exact paths, current state, relevant code, conventions, active branch, gotchas); never modify, create or delete files; (3) rewrite the instruction into ONE clear, self contained prompt ${godNameForPrompt} can run autonomously, keeping the original intent and inventing no scope. Deliver it as ONE outbox message with "to":"god", "act":"request", a short subject, and the prompt as the body. Do not do the task yourself.`
-        : meta.role === 'temp'
-          ? 'YOU ARE A TEMP: one job, then done. Your dispatch carries the job, the memory index and your reply rules. When finished send ONE outbox message with "act":"done" and a short result to whoever sent the dispatch (god unless it names another); that releases you. Do not push to any remote; the sender merges your branch.'
-          : 'For anything ambiguous, cross cutting, or needing sign off, message "god".';
     // 0.5.6: any lasting agent may start a temp from its own folder. One line,
     // because every agent pays for it in every session. Not the orchestrator
     // (STARTING A TEMP above is its own), not the prep assistant (it creates
@@ -2754,7 +2766,12 @@ export class HiveManager {
     const sectionsWait = !pinnedNeedsSort(memoryText) && sectionsNeedSort(memoryText) && this.memoryNoticeDue(`${meta.id}:sort`);
     const sectionsWaitLine = `SORT YOUR PINNED NOTES: the sections of your memory.md are over their limit, and no whole section moves to the archive until the file has a "${RULES_HEADING}" heading. This task, add that heading above your first section and move every rule under it, word for word. A line is a rule when it says what to do or never do, and breaking it causes harm that is hard to undo or goes against the person's word; in doubt it is a rule. Leave everything else where it is; the oldest sections then move to the archive.`;
     const rulesTooLongLine = `YOUR RULES LIST IS TOO LONG: the "${RULES_HEADING}" part of your memory.md is over ${Math.round(RULES_CAP_BYTES / 1024)} KB. Trim it this task: keep only what you must always or never do, and move the rest into your pinned notes.`;
-    return [
+    let rolePrompt = this.defaultRolePrompt(meta);
+    try {
+      const custom = new TeamDocuments(root, meta.id, '').roleOverride();
+      if (custom.trim()) rolePrompt = custom;
+    } catch { /* an unavailable private document cannot block a spawn */ }
+    const prompt = [
       `You are "${meta.name}" (${meta.id}), an autonomous agent in a collaborating office of AI agents.`,
       `Your private workspace is ${dir}. The shared hive is ${root}. Full protocol: ${inRoot('PROTOCOL.md')}.`,
       wordsLine,
@@ -2778,9 +2795,9 @@ export class HiveManager {
       capabilitiesLine,
       integrationsLine,
       automationsLine,
-      ...godLines,
+      ...(meta.isGod ? [rolePrompt] : []),
       ...spawnLines,
-      roleLine,
+      ...(!meta.isGod ? [rolePrompt] : []),
       ownTempLine,
       runtimeLine,
       'CONTACTING THE USER: email, Slack direct messages, Telegram and other external channels are opt in. Contact the user there only if they explicitly chose that channel in onboarding or asked you to use it. A connected integration, saved credential, account email or known address is not consent. Without an explicit choice or request, keep updates and questions in the app. Reply to an incoming request in its originating channel and thread; that request does not authorize unrelated messages, another channel or recurring updates. Carry these limits into every task you delegate.',
@@ -2788,6 +2805,8 @@ export class HiveManager {
       `CONNECTIONS: to add or change an inbound webhook, a scheduled mission (Automations), Slack or the default agents yourself, write a request file as ${inRoot('connections', 'README.md')} explains; never edit config files.`,
       `Env vars available to you: AGENT_ID, AGENT_NAME, HIVE_ROOT, AGENT_DIR.`
     ].filter(Boolean).join('\n');
+    if (meta.role !== 'temp') this.launchPrompts.set(meta.id, prompt);
+    return prompt;
   }
 
   // — messaging —

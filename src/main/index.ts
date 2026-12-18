@@ -1,6 +1,10 @@
 // First, for its side effect: the office's data folder is registered before any
 // other module here is evaluated (src/core/paths.ts).
 import './electronPaths';
+import { TeamDocuments, productionRoutes } from './teamDocuments';
+import type { TeamFile, TeamEdit, TeamProfile } from '../shared/teamDocuments';
+import { renderResponseStyle } from '../shared/responseStyle';
+import { skillsOffFor } from '../shared/agentSkills';
 import { registerOfficeOutputs } from './officeOutputIpc';
 import { registerStudio } from './studioIpc';
 import { AgentDemand } from '../core/agentDemand';
@@ -819,16 +823,24 @@ telemetry.onApiError((agentId) => breaker.recordError(agentId));
 // Shared roster on disk — created early so HookServer can re-read standing goals
 // on every UserPromptSubmit (Edit Agent saves land here via persistAgents).
 const roster = new RosterStore(() => readConfig().harnessHome);
+function agentDocs(id: string) {
+  const root = hive.root();
+  if (typeof id !== 'string') throw Error('Invalid agent');
+  const meta = hive.registry().agents[id];
+  if (!root || !meta || meta.id !== id) throw Error('Unknown agent');
+  const off = skillsOffAtLaunch.get(id) ?? skillsOffFor(readConfig().agentSkillsOff, id);
+  return new TeamDocuments(root, id, skillsResourceDir(), meta.provider, off, homedir(), hive.defaultRolePrompt(meta));
+}
+
 function standingGoalFromRoster(agentId: string): string | null {
   const snap = roster.read();
-  if (!snap || !Array.isArray(snap.agents)) return null;
-  for (const entry of snap.agents) {
-    if (!entry || typeof entry !== 'object') continue;
-    const a = entry as { id?: unknown; goal?: unknown };
-    if (a.id !== agentId) continue;
-    return typeof a.goal === 'string' && a.goal.trim() ? a.goal.trim() : null;
+  const entry = snap?.agents.find(raw => (raw as {id?: string})?.id === agentId) as
+    {description?: string; goal?: string} | undefined;
+  try {
+    return agentDocs(agentId).context(entry?.description, entry?.goal, hive.launchPrompt(agentId)) || null;
+  } catch {
+    return typeof entry?.goal === 'string' ? entry.goal.trim() || null : null;
   }
-  return null;
 }
 // Worker inbox-wake watchdog (#151): finds idle workers with undrained inbox mail
 // and types the same guarded nudge the renderer would have (so a throttled
@@ -5401,6 +5413,40 @@ ipcMain.handle('config:setAgentCodexMemory', (_evt, agentId: unknown, on: unknow
  *  still needs a restart (founder, 15 Oct 2026: the untick looked broken). */
 // Filled at each start by the spawn path (core/spawnAgent.ts, `startedWithSkillsOff`).
 const skillsOffAtLaunch = new Map<string, string[]>();
+function checkOfficeWindow(event: Electron.IpcMainInvokeEvent) {
+  if (event.sender !== primaryWindow?.webContents || event.senderFrame !== event.sender.mainFrame)
+    throw Error('Invalid office window');
+}
+ipcMain.handle('team:profile', (event, id: string): TeamProfile => {
+  checkOfficeWindow(event);
+  const docs = agentDocs(id);
+  return {
+    identity: docs.identity(), session: hive.sessionIdentity(id) ?? '',
+    launch: hive.launchPrompt(id), defaultPrompt: hive.defaultRolePrompt(hive.registry().agents[id]),
+    style: renderResponseStyle(readConfig().responseStyle),
+    instructions: standingGoalFromRoster(id) ?? '', skills: docs.list(),
+  };
+});
+ipcMain.handle('team:read', (event, id: string, key: TeamFile) => {
+  checkOfficeWindow(event);
+  return agentDocs(id).read(key);
+});
+ipcMain.handle('team:save', (event, id: string, key: TeamFile, edit: TeamEdit) => {
+  checkOfficeWindow(event);
+  return agentDocs(id).save(key, edit);
+});
+ipcMain.handle('team:context', (event, id: string) => {
+  checkOfficeWindow(event);
+  return standingGoalFromRoster(id);
+});
+ipcMain.handle('team:routes', (event) => {
+  checkOfficeWindow(event);
+  const members = Object.values(hive.registry().agents).filter(a => !a.archived && a.role !== 'temp')
+    .flatMap(a => {
+      try { return [{id: a.id, documents: agentDocs(a.id)}]; } catch { return []; }
+    });
+  return productionRoutes(skillsResourceDir(), members);
+});
 ipcMain.handle('config:skillsOffAtLaunch', () => Object.fromEntries(skillsOffAtLaunch));
 // Sprite editor: create / update / delete a custom avatar. Validated and merged
 // in main against the config on disk, like the two handlers above.

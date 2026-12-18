@@ -44,7 +44,7 @@ export interface MessageQueueComposerProps {
  * TUI one-by-one as soon as it goes idle (see useHive's flush loop).
  */
 export function MessageQueueComposer({ agent,chat }: MessageQueueComposerProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   // The agent menu's Message (0.5.3, F25): open the agent, then put the
   // caret here. A window event rather than a store field, because focus is
   // a one-off, not state anyone else reads.
@@ -125,22 +125,12 @@ export function MessageQueueComposer({ agent,chat }: MessageQueueComposerProps) 
     if (atts.length) addAttachments(atts);
   };
 
-  const productionDir = useRef('');
-  useEffect(() => {
-    if (!chat || !agent.isGod) return;
-    let active = true;
-    void window.cth.skillsLocal().then((skills) => {
-      if (active) {
-        productionDir.current = skills.find((s) => s.scope === 'bundled' && s.name === 'channel-research')?.path ?? '';
-      }
-    }).catch(() => {});
-    return () => { active = false; };
-  }, [chat, agent.isGod]);
-
-  const canSend = !!text.trim() || attachments.length > 0;
-
-  const queueIt = () => {
+  const [preparing, setPreparing] = useState(false);
+  const [routeError, setRouteError] = useState(false);
+  const canSend = !preparing && (!!text.trim() || attachments.length > 0);
+  const queueIt = async () => {
     if (!canSend) return;
+    setRouteError(false);
     // Prepend an "Attached files:" block using the same path-based convention as
     // the Slack inbound path (useHive.ts) so agents Read the files directly.
     const body = attachments.length
@@ -148,9 +138,19 @@ export function MessageQueueComposer({ agent,chat }: MessageQueueComposerProps) 
           ? `${text}\n\nAttached files:\n`
           : 'Attached files:\n') + attachments.map((a) => `- ${a.path} (${a.name})`).join('\n')
       : text;
-    const instructions = chat && agent.isGod && usesReference(body) && !body.startsWith('/')
-      ? referenceBrief(productionDir.current || 'channel-research')
-      : '';
+    let instructions = '';
+    if (chat && agent.isGod && usesReference(body) && !body.startsWith('/')) {
+      setPreparing(true);
+      try {
+        const routes = await window.cth.teamRoutes();
+        instructions = referenceBrief(routes.channel) + routes.instructions;
+      } catch {
+        setRouteError(true);
+        return;
+      } finally {
+        setPreparing(false);
+      }
+    }
     enqueueMessage(agent.id, body + instructions, { person: true });
     // Counted HERE, at the composer's submit, and NOT inside enqueueMessage:
     // that store action is also how work orders, Slack inbound, nudges and
@@ -227,6 +227,7 @@ export function MessageQueueComposer({ agent,chat }: MessageQueueComposerProps) 
         padding: 8,
         boxShadow: dragOver ? 'inset 0 0 0 2px var(--cth-lilac)' : undefined
       }}>
+      {routeError && <small role="alert">{i18n.language.startsWith('ko') ? '팀 스킬을 불러올 수 없어요.' : 'Could not load team skills.'}</small>}
       <SeasonCorner agent={agent} crowded={queue.length > 0} />
       {dragOver && (
         <span style={{
@@ -381,6 +382,7 @@ export function MessageQueueComposer({ agent,chat }: MessageQueueComposerProps) 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         <textarea
           ref={boxRef}
+          readOnly={preparing}
           dir={rtl ? 'auto' : undefined}
           className="cth-input"
           value={text}

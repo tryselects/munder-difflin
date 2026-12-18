@@ -11,15 +11,13 @@ export function ResearchRequest({ ko, leader }: { ko: boolean; leader: string })
     setSending(true);
     setStatus('');
     try {
-      const skills = await window.cth.skillsLocal();
-      const skill = skills.find((s) => s.name === 'channel-research' && s.scope === 'bundled');
-      if (!skill) throw Error(ko ? '채널 분석 스킬을 찾지 못했어요.' : 'Channel research skill unavailable.');
+      const routes = await window.cth.teamRoutes();
       const result = await window.cth.hiveSend(
         {
           to: 'god',
           act: 'request',
           subject: ko ? '채널 분석' : 'Channel research',
-          body: channelBrief(url, ko, skill.path),
+          body: channelBrief(url, ko, routes.channel) + routes.instructions,
         },
         'human',
       );
@@ -91,9 +89,7 @@ export function ReferenceRequest({
     setBusy(true);
     setStatus('');
     try {
-      const skills = await window.cth.skillsLocal();
-      const skill = skills.find((s) => s.name === 'channel-research' && s.scope === 'bundled');
-      if (!skill) throw Error(ko ? '채널 분석 스킬을 찾지 못했어요.' : 'Channel research skill unavailable.');
+      const routes = await window.cth.teamRoutes();
       const pick = id ? name || id : ko ? 'PD가 선정' : 'PD selects';
       const body =
         (ko
@@ -108,7 +104,7 @@ export function ReferenceRequest({
             pick +
             '\nSource · ') +
         source.trim() +
-        referenceBrief(skill.path, run, id);
+        referenceBrief(routes.channel, run, id) + routes.instructions;
       const result = await window.cth.hiveSend(
         {
           to: 'god',

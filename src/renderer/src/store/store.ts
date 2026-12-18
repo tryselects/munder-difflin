@@ -543,10 +543,10 @@ const rosterMirror: {
 
 let rosterFlush: ReturnType<typeof setTimeout> | null = null;
 
-function flushRosterNow(): void {
+export async function flushRosterNow(): Promise<boolean> {
   if (rosterFlush) { clearTimeout(rosterFlush); rosterFlush = null; }
   try {
-    void window.cth?.rosterWrite?.({
+    const result = await window.cth?.rosterWrite?.({
       version: 1,
       savedAt: new Date().toISOString(),
       agents: rosterMirror.agents,
@@ -555,7 +555,8 @@ function flushRosterNow(): void {
       queues: rosterMirror.queues,
       selectedId: rosterMirror.selectedId
     });
-  } catch { /* the file is a mirror — localStorage already took the write */ }
+    return result?.ok === true;
+  } catch { return false; }
 }
 
 /** Coalesce a burst of persist* calls into one disk write. Agent edits arrive in

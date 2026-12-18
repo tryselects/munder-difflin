@@ -3,13 +3,13 @@ import { conversationRows, pendingDispatches, studioTimeline, type StudioMail } 
 import { chatText } from '@shared/officeOutputs';
 import { useState, useEffect, useRef, useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { LuPencil } from 'react-icons/lu';
+import { TeammateSettings } from './TeammateSettings';
+import { LuEllipsis } from 'react-icons/lu';
 import { useStore, type Agent } from '@/store/store';
 import { tasksOf, useTaskLedger } from '@/store/taskLedger';
 import { applyTail, applyNewer, EMPTY_WINDOW, clockOf } from './historyModel';
 import { MessageQueueComposer, useTerminalAsking } from './MessageQueueComposer';
 import { ThreadsPanel } from './ThreadsPanel';
-import { EditAgentModal } from './EditAgentModal';
 
 const sessionStart = Date.now();
 
@@ -186,8 +186,14 @@ function Conversation({
 export function StudioChat({ agent, onOutput }: ChatProps) {
   const mailbox = useStudioMail();
   const ko = useTranslation().i18n.language.startsWith('ko');
-  const [tab, setTab] = useState(0);
-  const [edit, setEdit] = useState(false);
+  const tabs = [
+    ['chat', ko ? '채팅' : 'Chat'],
+    ['tasks', ko ? '업무' : 'Tasks'],
+    ['prompt', ko ? '역할 및 프롬프트' : 'Role & prompt'],
+    ['skills', ko ? '스킬' : 'Skills'],
+    ['memory', ko ? '메모리' : 'Memory'],
+  ] as const;
+  const [tab, setTab] = useState<(typeof tabs)[number][0] | 'messages' | 'history'>('chat');
   const { tasks } = useTaskLedger();
   const assigned = tasksOf(tasks, agent.id);
   const statuses = ko
@@ -197,26 +203,37 @@ export function StudioChat({ agent, onOutput }: ChatProps) {
     <div className="studio-chat">
       <header>
         <strong>{agent.name}</strong>
-        <span>{agent.isGod ? (ko ? '팀장' : 'Team lead') : agent.description}</span>
-        {!agent.isGod && (
-          <button title={ko ? '팀원 편집' : 'Edit teammate'} onClick={() => setEdit(true)}>
-            <LuPencil />
-          </button>
-        )}
+        <span title={agent.description}>{agent.isGod ? (ko ? '팀장' : 'Team lead') : agent.description}</span>
       </header>
-      <nav>
-        {(ko ? ['채팅', '업무', '팀 메시지', '기록'] : ['Chat', 'Tasks', 'Messages', 'History']).map(
-          (title, i) => (
-            <button key={i} aria-pressed={tab === i} onClick={() => setTab(i)}>
-              {title}
-            </button>
-          ),
-        )}
+      <nav aria-label={agent.name}>
+        {tabs.map(([key, title]) => (
+          <button key={key} data-member-tab={key} aria-pressed={tab === key} onClick={() => setTab(key)}>
+            {title}
+          </button>
+        ))}
+        <label
+          className="member-more"
+          data-active={tab === 'messages' || tab === 'history'}
+          title={ko ? '팀 메시지 및 기록' : 'Messages and history'}
+        >
+          <LuEllipsis />
+          <select
+            aria-label={ko ? '팀 메시지 및 기록' : 'Messages and history'}
+            value={tab === 'messages' || tab === 'history' ? tab : ''}
+            onChange={(e) => setTab(e.target.value === 'messages' ? 'messages' : 'history')}
+          >
+            <option value="" disabled>
+              {ko ? '더 보기' : 'More'}
+            </option>
+            <option value="messages">{ko ? '팀 메시지' : 'Messages'}</option>
+            <option value="history">{ko ? '기록' : 'History'}</option>
+          </select>
+        </label>
       </nav>
-      <div className="studio-chat-body" hidden={tab !== 0}>
+      <div className="studio-chat-body" hidden={tab !== 'chat'}>
         <Conversation {...mailbox} onOutput={onOutput} agent={agent} archive={false} />
       </div>
-      {tab === 1 && (
+      {tab === 'tasks' && (
         <div className="studio-thread">
           {!assigned.length && <p>{ko ? '배정된 업무가 없어요.' : 'No assigned tasks.'}</p>}
           {assigned.map((task) => (
@@ -227,9 +244,11 @@ export function StudioChat({ agent, onOutput }: ChatProps) {
           ))}
         </div>
       )}
-      {tab === 2 && <ThreadsPanel agentId={agent.id} />}
-      {tab === 3 && <Conversation {...mailbox} onOutput={onOutput} agent={agent} archive />}
-      {edit && <EditAgentModal agent={agent} onClose={() => setEdit(false)} />}
+      {(['prompt', 'skills', 'memory'] as const).map(
+        (pane) => tab === pane && <TeammateSettings key={agent.id + pane} pane={pane} agent={agent} />,
+      )}
+      {tab === 'messages' && <ThreadsPanel agentId={agent.id} />}
+      {tab === 'history' && <Conversation {...mailbox} onOutput={onOutput} agent={agent} archive />}
     </div>
   );
 }

@@ -81,9 +81,10 @@ function usesHookStandingGoal(agent: Agent): boolean {
 
 /** Prepend `<goal>…</goal>` for engines that cannot inject via hooks. Reads the
  *  live store field, so a just-saved goal is picked up on the next queue flush. */
-function withStandingGoal(agent: Agent, text: string): string {
-  const goal = agent.goal?.trim();
-  if (!goal || usesHookStandingGoal(agent)) return text;
+async function withStandingGoal(agent: Agent, text: string): Promise<string> {
+  if (usesHookStandingGoal(agent)) return text;
+  const goal = await window.cth.teamContext(agent.id).catch(() => null) ?? agent.goal?.trim();
+  if (!goal) return text;
   if (text.includes('<goal>')) return text;
   return `<goal>\n${goal}\n</goal>\n\n${text}`;
 }
@@ -104,10 +105,10 @@ function withResponseStyle(agent: Agent, text: string, style: string | undefined
  *  same order the hook channel uses (main/hooks.ts): HOW to answer, then WHAT to
  *  do, then the message itself. One helper so neither submit site can pick up
  *  one of the two and forget the other. */
-function withStandingContext(agent: Agent, text: string, style: string | undefined): string {
+async function withStandingContext(agent: Agent, text: string, style: string | undefined): Promise<string> {
   // A Custom engine may be a shell, where each typed line runs as a command. This stays on the engines we know.
   if (inferAgentProvider(agent.command, agent.provider) === 'custom') return text;
-  return withResponseStyle(agent, withStandingGoal(agent, text), style);
+  return withResponseStyle(agent, await withStandingGoal(agent, text), style);
 }
 
 // The first thing Michael (god) is told on a fresh spawn — orient him and put
@@ -295,6 +296,8 @@ function stationForTool(tool: string): { station: StationKind; carry?: ToolKind 
 /** Which agents have a multiple choice question open (0.5.3 bug 19): store/openQuestions.ts. */
 
 export function useHive(config: HarnessConfig | null): void {
+  // Reconciliation drops the previous leader's dead PTY before auto-spawn.
+  const previousLeader = useRef(useStore.getState().agents.find(a => a.isGod));
   // Per-agent dedup for the inbox-wake nudge: every inbox message id we have
   // already nudged this agent about. A SET, not a high-water mark.
   //
@@ -528,6 +531,9 @@ export function useHive(config: HarnessConfig | null): void {
       // every respawn even though the registry still has it right.
       const reg = await window.cth.hiveRegistry().catch(() => null);
       const godName = resolveGodName(reg?.agents?.[GOD_ID]?.name);
+      const previous = useStore.getState().agents.find(a => a.isGod) ?? previousLeader.current;
+      const description = preferredAgentRole(previous?.description, reg?.agents?.[GOD_ID]?.role ??
+        'Runs the office, sorts requests, and asks you only about critical calls.', true);
 
       const godProvider = config.godProvider ?? 'claude';
       const godModel = config.godModel;
@@ -548,7 +554,7 @@ export function useHive(config: HarnessConfig | null): void {
         // fresh session. Without this the most important context on the floor —
         // the orchestrator's — was lost on every restart.
         resume: true,
-        hive: { id: GOD_ID, name: godName, provider: godProvider, cwd: config.harnessHome!, isGod: true, role: 'orchestrator (god)' }
+        hive: { id: GOD_ID, name: godName, provider: godProvider, cwd: config.harnessHome!, isGod: true, role: description }
       });
       if (cancelled) { godSpawning.current = false; return; }
       const god: Agent = {
@@ -556,7 +562,8 @@ export function useHive(config: HarnessConfig | null): void {
         name: godName,
         character: 'michael',
         accent: 'lemon',
-        description: 'Runs the office, sorts requests, and asks you only about critical calls.',
+        description,
+        goal: previous?.goal,
         project: 'hive',
         tmuxTarget: '',
         cwd: config.harnessHome!,
@@ -1032,7 +1039,7 @@ export function useHive(config: HarnessConfig | null): void {
         bootGraceUntil.current[a.id] = Date.now() + BOOT_GRACE_MS;
         // Clear the record now so it isn't re-seen (the ref also guards) or persisted.
         updateAgent(a.id, { seedPrompt: undefined });
-        setTimeout(() => {
+        setTimeout(async () => {
           // Permission-prompt safety (#5): if the worker surfaced an approval /
           // needs-human prompt while its TUI booted ('waiting'/'blocked'), the
           // seed's trailing Enter would confirm it. Put the seed back and let a
@@ -1047,7 +1054,7 @@ export function useHive(config: HarnessConfig | null): void {
           }
           submitToPty(
             ptyId,
-            withStandingContext(live, seed, responseStyle.current),
+            await withStandingContext(live, seed, responseStyle.current),
             inferAgentProvider(live.command, live.provider),
             { agentId: live.id, source: 'seed' }
           )
@@ -1200,10 +1207,10 @@ export function useHive(config: HarnessConfig | null): void {
       lastFlush.current[target.id] = now;
       // `instruction` (when present) is the authoritative text to type into
       // the PTY; UI/card surfaces continue to show the readable `text`.
-      const typed = withStandingContext(target, wrap ? wrap(next) : (wake ?? next.instruction ?? next.text), responseStyle.current);
       const typedAt = Date.now();
       submitting.set(target.ptyId!, { queueId: srcId, messageId: next.id });
       try {
+        const typed = await withStandingContext(target, wrap ? wrap(next) : (wake ?? next.instruction ?? next.text), responseStyle.current);
         const sent = await deliverWithAcknowledgement(
           () => submitToPty(
             target.ptyId!,
