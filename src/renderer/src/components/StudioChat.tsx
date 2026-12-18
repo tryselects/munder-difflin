@@ -44,7 +44,7 @@ function useTranscript(agentId: string) {
 
 type ChatProps = { agent: Agent; onOutput: (delivery: StudioMail) => void };
 
-function Bubble({ text, ko }: { text: string; ko: boolean }) {
+export function Bubble({ text, ko }: { text: string; ko: boolean }) {
   const [expanded, setExpanded] = useState(false);
   const preview = text.replace(/\/Users\/[^/\n]+\/[^\n]*?\/outputs\/(?:[^/\s]+\/)+([^/\s]+)/g, '$1');
   const long = text !== preview || text.length > 180 || text.split('\n').length > 5;
@@ -207,7 +207,7 @@ export function StudioChat({ agent, onOutput, onBack }: ChatProps & { onBack: ()
         <button
           className="studio-chat-back"
           onClick={onBack}
-          aria-label={ko ? '대화 목록으로 돌아가기' : 'Back to conversations'}
+          aria-label={ko ? '전체 채팅으로 이동' : 'Open team chat'}
         >
           <LuArrowLeft />
         </button>

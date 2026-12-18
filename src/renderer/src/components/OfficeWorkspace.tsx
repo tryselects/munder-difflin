@@ -33,7 +33,7 @@ import { TaskDetailOverlay } from './TaskDetailOverlay';
 import { SidebarSplitter } from './SidebarSplitter';
 import type { StudioMail } from '@shared/studioChat';
 import { StudioChat } from './StudioChat';
-import { ConversationList } from './ConversationList';
+import { TeamChat } from './TeamChat';
 import { OfficeOutputs } from './OfficeOutputs';
 import './officeWorkspace.css';
 import './studioPanels.css';
@@ -108,9 +108,13 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
         ? 'outputs'
         : (current?.key ?? (developer && details ? 'terminal' : undefined))
       : undefined;
-  const chatList = !developer && request?.tab === 'chat';
-  const openChats = () => useStore.getState().requestCommandCenterTab('chat');
-  const employee = !chatList && !page && details && agent && (!agent.isGod || !developer) ? agent : null;
+  const openOutput = (m: StudioMail) => {
+    setDelivery(m);
+    navigate('outputs');
+  };
+  const teamChat = !developer && request?.tab === 'chat';
+  const openTeamChat = () => useStore.getState().requestCommandCenterTab('chat');
+  const employee = !teamChat && !page && details && agent && (!agent.isGod || !developer) ? agent : null;
 
   useEffect(() => {
     const find = (e: KeyboardEvent) => {
@@ -204,7 +208,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
           <button
             title="Office"
             data-page="office"
-            aria-current={!page && !chatList && (!employee || developer) ? 'page' : undefined}
+            aria-current={!page && !teamChat ? 'page' : undefined}
             onClick={() => {
               setQuery('');
               home();
@@ -217,10 +221,10 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
             <button
               data-page="chat"
               title={label('Chat', '채팅')}
-              aria-current={chatList || employee ? 'page' : undefined}
+              aria-current={teamChat ? 'page' : undefined}
               onClick={() => {
                 setQuery('');
-                openChats();
+                openTeamChat();
               }}
             >
               <LuMessagesSquare />
@@ -318,7 +322,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
             )}
           </section>
         )}
-        {chatList && <ConversationList />}
+        {teamChat && <TeamChat onOutput={openOutput} />}
         {employee && (
           <div className="office-detail">
             {developer ? (
@@ -330,25 +334,17 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
                 <AgentDetailPanel key={employee.id} agent={employee} />
               </>
             ) : (
-              <StudioChat
-                key={employee.id}
-                agent={employee}
-                onBack={openChats}
-                onOutput={(m) => {
-                  setDelivery(m);
-                  navigate('outputs');
-                }}
-              />
+              <StudioChat key={employee.id} agent={employee} onBack={openTeamChat} onOutput={openOutput} />
             )}
           </div>
         )}
-        {(chatList || page || (employee && !developer)) && (
+        {(teamChat || page || (employee && !developer)) && (
           <button className="office-close" aria-label={back} title={back} onClick={home}>
             <LuX />
           </button>
         )}
         {/* AgentStrip owns session restore, so keep it mounted behind the active panel. */}
-        <div className="office-roster" hidden={chatList || !!employee || !!page}>
+        <div className="office-roster" hidden={teamChat || !!employee || !!page}>
           <div className="office-caption">
             <strong>{teamMonitor}</strong>
             <button

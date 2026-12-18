@@ -107,19 +107,62 @@ export function studioTimeline(
   return timeline;
 }
 
-// The DM list includes queued sends, but never substitutes a private team
-// handoff or an automated terminal turn for a message to the user.
-export function lastDirectMessage(
-  agent: string,
-  log: SentEntry[],
+export type TeamChatRow = {
+  id: string;
+  ts: number;
+  from: string;
+  to: string;
+  text: string;
+  subject?: string;
+  status?: SentEntry['status'] | null;
+  delivery?: StudioMail;
+};
+
+// A handoff belongs to both agents but only appears once in the room.
+// Provider transcripts still require a matching human turn.
+export function teamTimeline(
+  members: string[],
   mail: StudioMail[],
-  items: HistoryItem[],
+  sent: Record<string, SentEntry[]>,
+  history: Map<string, HistoryItem[]>,
   sessionStart: number,
-) {
-  const direct = conversationRows(items, log, sessionStart, false, pendingDispatches(mail, agent));
-  const queued = log.filter((e) => e.status === 'queued').map((e) => ({ ...e, mine: true }));
-  const personal = mail.filter((m) => m.from === 'human' || m.to === 'human');
-  return studioTimeline([...direct, ...queued], personal, agent)
-    .filter((row) => row.status !== 'dropped')
-    .at(-1);
+): TeamChatRow[] {
+  const rows: TeamChatRow[] = [];
+  const seen = new Set<string>();
+  for (const m of mail) {
+    if (seen.has(m.id)) continue;
+    seen.add(m.id);
+    rows.push({
+      id: 'mail-' + m.id,
+      from: m.from,
+      to: m.to,
+      ts: Date.parse(m.created_at) || 0,
+      subject: m.subject,
+      text: m.body || m.subject || m.act,
+      delivery: m.to === 'human' && m.act === 'done' && m.body.includes('outputs/') ? m : undefined,
+    });
+  }
+  for (const id of members) {
+    const log = sent[id] ?? [];
+    const direct = conversationRows(
+      history.get(id) ?? [],
+      log,
+      sessionStart,
+      false,
+      pendingDispatches(mail, id),
+    );
+    const queued = log.filter((e) => e.status === 'queued').map((e) => ({ ...e, mine: true }));
+    for (const row of [...direct, ...queued]) {
+      if (row.status === 'dropped') continue;
+      rows.push({
+        id: JSON.stringify([id, row.id]),
+        ts: row.ts,
+        text: row.text,
+        status: row.status,
+        from: row.mine ? 'human' : id,
+        to: row.mine ? id : 'human',
+      });
+    }
+  }
+  return rows.sort((a, b) => a.ts - b.ts);
 }

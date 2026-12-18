@@ -86,24 +86,50 @@ test('only a complete, single pending human dispatch admits live assistant updat
   assert.deepEqual(chat([]), []);
 });
 
-const { lastDirectMessage } = require('./load-ts.cjs')('src/shared/studioChat.ts');
-test('DM list scopes replies to the recipient and excludes internal traffic', () => {
-  const mail = [request, assignment, returned, done];
-  const turns = [user('internal', 5000), reply('not a DM', 5500)];
-  assert.equal(lastDirectMessage('editor', [], mail, turns, 5000), undefined);
-  assert.equal(lastDirectMessage('god', [], mail, turns, 5000).text, done.body);
-  const log = [{ id: '1', text: 'choose a cut', ts: 6000, status: 'sent' }];
-  assert.equal(lastDirectMessage('editor', log, mail, turns, 6500), undefined);
-  const messages = [
-    ...turns,
-    user('choose a cut', 6100),
-    reply('cut two', 6200),
-    user('auto', 6300),
-    reply('internal', 6400),
-  ];
-  assert.equal(lastDirectMessage('editor', log, mail, messages, 5000).text, 'cut two');
-  log.push({ id: '2', text: 'try cut three', ts: 7000, status: 'queued' });
-  assert.equal(lastDirectMessage('editor', log, mail, messages, 5000).status, 'queued');
-  log[1].status = 'dropped';
-  assert.equal(lastDirectMessage('editor', log, mail, messages, 5000).text, 'cut two');
+const { teamTimeline } = require('./load-ts.cjs')('src/shared/studioChat.ts');
+test('team chat shows all handoffs and human exchanges in order exactly once', () => {
+  const mail = [done, returned, assignment, request, returned];
+  const log = {
+    editor: [{ id: '1', text: 'choose a cut', ts: 2500, status: 'sent' }],
+    reviewer: [{ id: '1', text: 'review it', ts: 5000, status: 'queued' }],
+  };
+  const history = new Map([
+    [
+      'editor',
+      [user('choose a cut', 2510), reply('cut two', 2600), user('auto', 2700), reply('internal', 2800)],
+    ],
+  ]);
+  const timeline = () => teamTimeline(['god', 'editor', 'reviewer'], mail, log, history, 2000);
+  const rows = timeline();
+  assert.deepEqual(
+    rows.map((r) => [r.from, r.to, chatText(r.text)]),
+    [
+      ['human', 'god', 'make a short'],
+      ['god', 'editor', 'edit'],
+      ['human', 'editor', 'choose a cut'],
+      ['editor', 'human', 'cut two'],
+      ['editor', 'god', 'ready'],
+      ['god', 'human', done.body],
+      ['human', 'reviewer', 'review it'],
+    ],
+  );
+  assert.equal(new Set(rows.map((r) => r.id)).size, rows.length);
+  assert.equal(rows[5].delivery, done);
+  assert.equal(rows.at(-1).status, 'queued');
+  log.reviewer[0].status = 'dropped';
+  assert.equal(timeline().length, 6);
+});
+test('team chat ignores unrelated old sends and keeps messages from former teammates', () => {
+  const other = { id: '2', text: 'different office', ts: 1000, status: 'sent' };
+  const rows = teamTimeline(
+    ['editor'],
+    [message(4, 'former', 'editor', 'handoff')],
+    { editor: [other] },
+    new Map(),
+    3000,
+  );
+  assert.deepEqual(
+    rows.map((r) => r.text),
+    ['handoff'],
+  );
 });
