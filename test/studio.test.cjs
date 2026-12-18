@@ -15,14 +15,16 @@ function profile(t) {
   return dir;
 }
 
-test('five permanent seats restore without calling a provider or overwriting role edits', t => {
+test('four permanent seats restore without calling a provider or overwriting role edits', t => {
   const dir = profile(t);
   const boot = () => new Studio(dir, bundled, assert.fail);
   assert.equal(boot().load(), null);
   const team = boot().create(setup);
   assert.equal(team.name, '편집실');
-  assert.deepEqual(team.members.map(m => m.name), ['Alex','Mia','Leo','Jay','Zoe']);
-  assert.equal(new Set(team.members.map(m => m.cwd)).size, 5);
+  assert.deepEqual(team.members.map(m => m.name), ['Alex','Mia','Jay','Zoe']);
+  assert.equal(new Set(team.members.map(m => m.cwd)).size, 4);
+  assert.equal(fs.existsSync(path.join(dir, 'studio', 'copywriter')), false);
+  assert.throws(() => boot().member('copywriter'), /등록된 팀원/);
   for (const m of team.members) {
     assert.ok(fs.readFileSync(path.join(m.cwd, 'AGENT.md'), 'utf8').includes(m.name));
     assert.ok(fs.readFileSync(path.join(m.cwd, 'skills', m.guide, 'SKILL.md'), 'utf8').includes('name: ' + m.guide));
@@ -33,6 +35,38 @@ test('five permanent seats restore without calling a provider or overwriting rol
   assert.deepEqual(boot().create(setup), team);
   assert.equal(fs.readFileSync(file, 'utf8'), 'custom');
   assert.throws(() => boot().create({...setup, name: 'new'}));
+});
+
+test('the producer assigns titles and captions to the editor, who gets the writing instructions', async t => {
+  const studio = new Studio(profile(t), bundled, async (_, cwd, prompt) => prompt);
+  studio.create(setup);
+  const pd = (await studio.ask('producer', '팀 역할')).answer;
+  assert.doesNotMatch(pd, /Leo|카피라이터/);
+  assert.match(pd, /Jay.*제목.*자막/);
+  const editor = (await studio.ask('editor', '편집안')).answer;
+  assert.match(editor, /제목과 첫 문장, 장면별 자막을 직접 작성/);
+  assert.match(editor, /자막 문구와 타이밍/);
+  assert.match(editor, /원문에 없는 결론을 만들지 않는다/);
+});
+
+test('reopening and renaming an existing five-person team retains local roles and history', t => {
+  const dir = profile(t);
+  const boot = () => new Studio(dir, bundled, assert.fail);
+  boot().create(setup);
+  const root = path.join(dir, 'studio');
+  const leo = path.join(root, 'copywriter');
+  fs.mkdirSync(path.join(leo, 'skills', 'opening-copy'), { recursive: true });
+  fs.writeFileSync(path.join(leo, 'AGENT.md'), 'custom writer');
+  fs.writeFileSync(path.join(leo, 'skills', 'opening-copy', 'SKILL.md'), 'custom skill');
+  fs.writeFileSync(path.join(root, 'editor', 'AGENT.md'), 'custom editor');
+  const history = [{ question: 'intro', answer: 'hook' }];
+  fs.writeFileSync(path.join(leo, 'conversation.json'), JSON.stringify(history));
+  const team = boot().update({ ...setup, name: 'old studio' });
+  assert.deepEqual(team.members.map(m => m.name), ['Alex', 'Mia', 'Leo', 'Jay', 'Zoe']);
+  assert.deepEqual(boot().member('copywriter').history, history);
+  assert.equal(boot().document('copywriter', 'role'), 'custom writer');
+  assert.equal(boot().document('copywriter', 'skill'), 'custom skill');
+  assert.equal(boot().document('editor', 'role'), 'custom editor');
 });
 
 test('invalid inputs and incomplete templates never leave a half-created company', async t => {

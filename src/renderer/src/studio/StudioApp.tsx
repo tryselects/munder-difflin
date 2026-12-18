@@ -13,7 +13,7 @@ const questions: Record<StudioId, string> = {
   producer: '첫 팟캐스트 쇼츠를 만들려면 어떤 자료가 필요해?',
   researcher: '인터뷰에서 좋은 쇼츠 구간을 고르는 기준을 알려줘.',
   copywriter: '“퇴사하고 첫 고객을 만난 날”을 주제로 제목 3개를 써줘.',
-  editor: '두 사람이 대화하는 영상을 세로 화면에 어떻게 배치할까?',
+  editor: '이 대본으로 쇼츠 제목과 장면별 자막을 포함한 세로 편집안을 만들어 줘.',
   reviewer: '쇼츠를 올리기 전에 확인할 항목을 정리해 줘.'
 };
 function Portrait({ member }: { member: StudioMember }) {
@@ -29,7 +29,7 @@ function StudioLabel() {
 }
 
 function Setup({ existing, onSave, onBack }: {
-  existing?: StudioSetup;
+  existing?: StudioState;
   onSave: (state: StudioState) => void;
   onBack: () => void;
 }) {
@@ -75,10 +75,10 @@ function Setup({ existing, onSave, onBack }: {
         <button type="button" className="studio-text" onClick={onBack} disabled={busy}>{existing ? '취소' : '기존 Munder Difflin 설정 열기'}</button>
       </form>
       <aside>
-        <div className="studio-tag">기본 팀</div>
+        <div className="studio-tag">{existing ? '현재 팀' : '기본 팀'}</div>
         <h2>팟캐스트 쇼츠 팀</h2>
         <p>대화에서 한 편의 쇼츠를 기획하는 팀이에요.</p>
-        <ul>{podcastTeam.map(m => <li key={m.id}>
+        <ul>{(existing?.members ?? podcastTeam).map(m => <li key={m.id}>
           <Portrait member={m} />
           <div><strong>{m.name}</strong> <span>{m.title}</span><p>{m.skill}</p></div>
         </li>)}</ul>

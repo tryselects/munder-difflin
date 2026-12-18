@@ -105,7 +105,7 @@
 .studio-status::before { content: ''; display: inline-block; margin: 0 6px 2px 0; width: 6px; height: 6px; border-radius: 50%; background: var(--cth-mint); }
 .studio-status[data-status="답변 대기"]::before { background: #d48923; }
 .studio-status[data-status="작업 중"]::before, .studio-status[data-status="답변 중"]::before { background: #3c78cd; }
-.studio-stage nav { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 10px; }
+.studio-stage nav { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; }
 .studio-stage nav button {
   display: flex; align-items: center; justify-content: center; gap: 10px; border: var(--edge);
   border-radius: 8px; background: var(--paper); padding: 10px 2px; text-align: left;

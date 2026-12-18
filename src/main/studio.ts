@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { MAX_DOCUMENT, latestTasks, type StudioDoc, type StudioAction, MAX_QUESTION, podcastTeam, validateSetup, type StudioId, type StudioProvider, type StudioSetup, type StudioState, type StudioTurn } from '../shared/studio';
+import { MAX_DOCUMENT, latestTasks, type StudioDoc, type StudioAction, MAX_QUESTION, legacyPodcastTeam, podcastTeam, validateSetup, type StudioId, type StudioProvider, type StudioSetup, type StudioState, type StudioTurn } from '../shared/studio';
 
 type Reply = (provider: StudioProvider, cwd: string, prompt: string, signal: AbortSignal) => Promise<string>;
 
@@ -27,7 +27,9 @@ export class Studio {
   load(): StudioState | null {
     if (!existsSync(this.root)) return null;
     const setup = validateSetup(JSON.parse(readFileSync(join(this.root, 'team.json'), 'utf8')));
-    const members = podcastTeam.map(member => {
+    // Older team.json files only store the preset name, so use the original seat on disk.
+    const team = existsSync(join(this.root, 'copywriter', 'AGENT.md')) ? legacyPodcastTeam : podcastTeam;
+    const members = team.map(member => {
       const cwd = join(this.root, member.id);
       return { ...member, cwd, history: readHistory(cwd) };
     });
