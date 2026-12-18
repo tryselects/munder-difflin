@@ -136,7 +136,6 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
       )
         return;
       e.preventDefault();
-      setShowLabels(true);
       collapse(false);
       requestAnimationFrame(() => search.current?.focus());
     };
@@ -174,10 +173,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
 
   const browsing = page === 'outputs' || (!developer && page === 'tasks');
   const layout = reviewing ? 'review' : page === 'tasks' ? 'tasks' : 'gallery';
-  const [showLabels, setShowLabels] = useState(false);
-  const compact = browsing && !developer && !showLabels;
-  const folded = compact || collapsed;
-  const rail = compact ? 74 : folded ? 58 : Math.min(224, Math.max(174, viewport * 0.16));
+  const rail = collapsed ? 58 : Math.min(224, Math.max(174, viewport * 0.16));
   const room = viewport - rail;
   const preferred =
     layout === 'review'
@@ -202,26 +198,20 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
   const back = label('Back to team monitor', '팀 모니터로 돌아가기');
   return (
     <div className="office-layout">
-      <nav
-        className={'office-nav' + (compact ? ' folded compact' : folded ? ' folded' : '')}
-        style={{ width: rail }}
-      >
+      <nav className={'office-nav' + (collapsed ? ' folded' : '')} style={{ width: rail }}>
         <div className="office-nav-head">
           <button
             title={label('Toggle sidebar', '메뉴 접기 / 펼치기')}
             onClick={() => {
-              if (browsing && !developer) {
-                setShowLabels(compact);
-                collapse(false);
-              } else collapse(!collapsed);
+              collapse((value) => !value);
               setQuery('');
             }}
           >
             <LuPanelLeft />
           </button>
-          {!folded && <strong>{label('Workspace', '워크스페이스')}</strong>}
+          {!collapsed && <strong>{label('Workspace', '워크스페이스')}</strong>}
         </div>
-        {!folded && (
+        {!collapsed && (
           <label className="office-search">
             <LuSearch />
             <input
