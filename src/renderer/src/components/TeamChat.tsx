@@ -9,6 +9,7 @@ import { chatText } from '@shared/officeOutputs';
 import { teamTimeline, withChatRequests, pendingDispatches, type StudioMail } from '@shared/studioChat';
 import { useStore } from '@/store/store';
 import { SpritePortrait } from './SpritePortrait';
+import { useChatNames } from './chatNames';
 import { Bubble } from './StudioChat';
 import { MessageQueueComposer, requestComposerFocus } from './MessageQueueComposer';
 import { chatSessionStart, useStudioMail } from './useStudioMail';
@@ -68,7 +69,7 @@ export function TeamChat({
   const rows = useMemo(() => withChatRequests(messages, tasks), [messages, tasks]);
   const byTask = new Map(cards.map((card) => [card.task.id, card]));
   const byId = new Map(agents.map((a) => [a.id, a]));
-  const name = (id: string) => (id === 'human' ? (ko ? '나' : 'You') : (byId.get(id)?.name ?? id));
+  const name = useChatNames(ko);
   const statuses = ko
     ? { sent: '전송됨', queued: '대기 중', delivered: '전달됨', failed: '전송 실패', dropped: '취소됨' }
     : { sent: 'Sent', queued: 'Queued', delivered: 'Delivered', failed: 'Failed', dropped: 'Withdrawn' };
@@ -160,13 +161,13 @@ export function TeamChat({
                         title={ko ? sender.name + '에게 보내기' : 'Message ' + sender.name}
                         onClick={() => select(sender.id)}
                       >
-                        {sender.name}
+                        <span>{name(sender.id)}</span>
                       </button>
                     ) : (
                       <strong>{name(row.from)}</strong>
                     )}
                     <LuArrowRight aria-hidden />
-                    <span>{name(row.to)}</span>
+                    <span title={name(row.to)}>{name(row.to)}</span>
                     {row.ts > 0 && (
                       <time title={date.toLocaleString()}>
                         {date.toDateString() !== today &&
@@ -230,21 +231,18 @@ export function TeamChat({
       <footer hidden={requestsOnly}>
         <div className="team-recipients" role="group" aria-label={ko ? '받는 사람' : 'Recipient'}>
           <small>{ko ? '받는 사람' : 'To'}</small>
-          {agents.map((a) => {
-            const role = a.isGod ? (ko ? '팀장' : 'Team lead') : a.description?.split(' · ')[0].trim();
-            return (
-              <button
-                key={a.id}
-                type="button"
-                data-recipient={a.id}
-                title={[a.name, a.description].filter(Boolean).join(' · ')}
-                aria-pressed={target?.id === a.id}
-                onClick={() => select(a.id)}
-              >
-                <span>{role ? a.name + ' · ' + role : a.name}</span>
-              </button>
-            );
-          })}
+          {agents.map((a) => (
+            <button
+              key={a.id}
+              type="button"
+              data-recipient={a.id}
+              title={[a.name, a.description].filter(Boolean).join(' · ')}
+              aria-pressed={target?.id === a.id}
+              onClick={() => select(a.id)}
+            >
+              <span>{name(a.id)}</span>
+            </button>
+          ))}
         </div>
         {target ? (
           <MessageQueueComposer key={target.id} agent={target} chat />

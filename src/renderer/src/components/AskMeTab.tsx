@@ -11,6 +11,7 @@ import { saveAnswer, saveDismissal, sendAnswerNotice } from './askMeActions';
 import { picksKey } from './humanQuestion';
 import { AskClosed, AskNotSentRow, AskOptions, AskTags, AskText, askAnswerState, askButtonLabel, draftFor, failedOn, nextPicks, openAsksKey, settleNotSents, takeClosedUnsents, takeStrandedAnswers, waitingById, withClosedAsks, type AskNotSent } from './AskChoices';
 import { isComposingKey } from '@shared/imeGuard';
+import { chatName } from './chatNames';
 import { useRtl } from '@/i18n/useDirection';
 
 /**
@@ -57,8 +58,11 @@ export function useAskCards(chat = false) {
   const setAnswerPicks = useStore((s) => s.setAnswerPicks);
   const openTaskDetail = useStore((s) => s.openTaskDetail);
   const [sending, setSending] = useState<string | null>(null);
-  const nameFor = (id?: string): string | undefined =>
-    id ? (agents.find((a) => a.id === id)?.name ?? restorable.find((a) => a.id === id)?.name ?? id) : undefined;
+  const nameFor = (id?: string): string | undefined => {
+    if (!id) return;
+    const agent = agents.find((a) => a.id === id) ?? restorable.find((a) => a.id === id);
+    return agent && chat ? chatName(agent, ko) : agent?.name ?? id;
+  };
 
   // Newest ask at the top, oldest at the bottom. Before this the board had no
   // comparator at all, so a question's position was an accident of where its

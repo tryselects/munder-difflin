@@ -1,4 +1,5 @@
 import { MarkdownPreview } from '@/markdown/MarkdownPreview';
+import { useChatNames } from './chatNames';
 import { LuArrowLeft } from 'react-icons/lu';
 import { chatSessionStart, useStudioMail } from './useStudioMail';
 import { conversationRows, pendingDispatches, studioTimeline, type StudioMail } from '@shared/studioChat';
@@ -69,9 +70,8 @@ function Conversation({
   failed,
   onOutput,
 }: ChatProps & { archive: boolean; mail: StudioMail[]; failed: boolean }) {
-  const agents = useStore((s) => s.agents);
-  const name = (id: string) => agents.find((a) => a.id === id)?.name ?? id;
   const ko = useTranslation().i18n.language.startsWith('ko');
+  const name = useChatNames(ko);
   const history = useTranscript(agent.id);
   const log = useStore((s) => s.sentLog[agent.id]);
   const asking = useTerminalAsking(agent.ptyId, !archive);
@@ -138,7 +138,7 @@ function Conversation({
           ) : (
             <article key={row.id} data-mine={row.mine}>
               <small>
-                {row.mine ? (ko ? '나' : 'You') : agent.name} ·{' '}
+                {name(row.mine ? 'human' : agent.id)} ·{' '}
                 {row.ts > 0 &&
                   new Date(row.ts).toDateString() !== new Date().toDateString() &&
                   new Date(row.ts).toLocaleDateString() + ' '}

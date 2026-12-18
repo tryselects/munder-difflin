@@ -576,6 +576,15 @@
   font-weight: 640;
   text-align: start;
 }
+.team-byline > :is(button, span, strong) {
+  max-width: min(100%, 16em);
+}
+.team-byline > :is(span, strong),
+.team-byline > button > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .team-chat .team-byline button:hover {
   text-decoration: underline;
 }
