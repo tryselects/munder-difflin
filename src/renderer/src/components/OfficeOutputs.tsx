@@ -41,6 +41,7 @@ type Props = {
   initialFile?: { project: string; id: string };
   onRelated?: (id: string) => void;
   onGallery: () => void;
+  onOpenFile: (project: string, id: string) => void;
   onReview: (open: boolean) => void;
 };
 function Review({
@@ -502,6 +503,7 @@ export function OfficeOutputs({
   initialFile,
   onRelated,
   onGallery,
+  onOpenFile,
   onReview,
 }: Props) {
   const ko = useTranslation().i18n.language.startsWith('ko');
@@ -509,15 +511,10 @@ export function OfficeOutputs({
   const [error, setError] = useState(false);
   const { tasks } = useTaskLedger(5000);
   const [fromMessage, setFromMessage] = useState(delivery);
-  const dispatch = useStore((s) => s.ccTabRequest?.dispatch);
   const [folderError, setFolderError] = useState(false);
   const [selected, setSelected] = useState<{ project: string; id?: string; reference?: string } | undefined>(
-    dispatch ? undefined : initialFile,
+    initialFile,
   );
-  // A task can be reassigned from the office while a file preview is open.
-  useEffect(() => {
-    if (dispatch) setSelected(undefined);
-  }, [dispatch]);
   const reference = selected?.reference;
   const [names, setNames] = useState<Record<string, string>>({});
   const { projects, artists } = useStudioGroups(result);
@@ -709,7 +706,7 @@ export function OfficeOutputs({
           agents={artists}
           review={review}
           focused={focusedJob}
-          open={(g, id) => setSelected({ project: g.key, id })}
+          open={(g, id) => taskMode ? onOpenFile(g.key, id) : setSelected({ project: g.key, id })}
           showGallery={onGallery}
           reveal={() =>
             void window.cth.revealOutput().then(
@@ -724,22 +721,14 @@ export function OfficeOutputs({
           <header className="ob-header">
             <button onClick={back}>
               <LuArrowLeft />
-              {taskMode ? (ko ? '작업으로' : 'Tasks') : ko ? '결과물 목록' : 'Outputs'}
+              {ko ? '결과물 목록' : 'Outputs'}
             </button>
             <span className="ob-space" />
-            {taskMode ? (
-              <button onClick={onGallery}>
-                {ko ? '전체 결과물' : 'Outputs'}
+            {related && onRelated && (
+              <button onClick={() => onRelated(related.id)}>
+                {ko ? '관련 작업' : 'Related task'}
                 <LuArrowUpRight />
               </button>
-            ) : (
-              related &&
-              onRelated && (
-                <button onClick={() => onRelated(related.id)}>
-                  {ko ? '관련 작업' : 'Related task'}
-                  <LuArrowUpRight />
-                </button>
-              )
             )}
           </header>
           {project && (

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { DispatchToggle, TaskDispatch } from './TaskDispatch';
 import { LuX } from 'react-icons/lu';
 import { Icon } from './Icon';
 import { PixelBadge } from './PixelBadge';
@@ -190,8 +189,7 @@ export function parseTasks(raw: unknown): HiveTask[] {
 /**
  * Task kanban over hive/tasks.json — a READ surface. Polls every 5s; cards
  * carry just the title and open the app-wide detail overlay on click. The god
- * is the ledger's writer: new work enters via the dispatch box (mailed to the
- * god), never by the human inserting cards the orchestrator never heard about.
+ * records and assigns the work requested in chat.
  */
 export function TasksKanban() {
   const { t } = useTranslation();
@@ -236,9 +234,6 @@ export function TasksKanban() {
 
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', background: 'var(--cth-paper-200)', position: 'relative' }}>
-      {/* Toolbar — read-only: the god is the ledger's writer. New work enters
-          through the dispatch box (which mails the god), not by the human
-          inserting cards the orchestrator never heard about. */}
       <div style={{
         display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', flexShrink: 0,
         borderBottom: '1px solid var(--cth-ink-300)'
@@ -246,9 +241,7 @@ export function TasksKanban() {
         <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 9, color: 'var(--cth-ink-500)' }}>
           {t('kanban.count', { count: tasks.length })}
         </span>
-        <div style={{ marginInlineStart: 'auto' }}><DispatchToggle /></div>
       </div>
-      <TaskDispatch />
 
       {/* Columns */}
       <div className="office-board" style={{
@@ -502,8 +495,8 @@ export function TaskDetail({ task, all, assigneeName, onMove, onAssign, onClose,
               </div>
             )}
 
-            {/* Controls */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {/* Keep manual ledger editing in the developer board only. */}
+            {!summary && <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <select
                 value={task.status}
                 onChange={(e) => onMove(e.target.value as Status)}
@@ -520,7 +513,7 @@ export function TaskDetail({ task, all, assigneeName, onMove, onAssign, onClose,
                   <Icon name="arrow-right" /> {t('kanban.assign')}
                 </span>
               </PixelButton>
-            </div>
+            </div>}
           </div>
   );
   return (
@@ -537,7 +530,7 @@ export function TaskDetail({ task, all, assigneeName, onMove, onAssign, onClose,
             <div className="studio-step-body">
               {summary}
               <details open={waitsOnHuman(task) || undefined}>
-                <summary>{ko ? '원문 · 작업 경로 · 상태 변경' : 'Original · Paths · Status and assignment'}</summary>
+                <summary>{ko ? '원문 및 작업 기록' : 'Original and task history'}</summary>
                 {record}
               </details>
             </div>

@@ -20,9 +20,63 @@ export function deliveryBrief(folder: string) {
   );
 }
 
+export function newConversationId() {
+  return 'conv-' + crypto.randomUUID().replaceAll('-', '').slice(0, 12);
+}
+
+// Ordinary chat stays a direct conversation. Only the lead decides whether
+// the message starts work. The ID joins the real ledger, handoffs and files.
+export function workBrief(conversation: string) {
+  return (
+    '\n\n[Studio work] For a new work request, record and assign the steps in hive/tasks.json. ' +
+    'Use ' +
+    conversation +
+    ' as the conversation field on those tasks, handoffs and deliveries. ' +
+    'For a follow-up keep the existing work and ID. For questions or discussion, just reply.'
+  );
+}
+
+interface ChatRequest {
+  lead: boolean;
+  deliver: boolean;
+  suggestion?: string;
+}
+interface ChatServices {
+  teamRoutes(): Promise<{ channel: string; instructions: string }>;
+  outputFolder(): Promise<string>;
+}
+
+export async function prepareChatMessage(
+  text: string,
+  options: ChatRequest,
+  services: ChatServices,
+): Promise<{ body: string; conversation?: string }> {
+  // CLI commands must reach the terminal verbatim. A local /Users/... source
+  // path, on the other hand, is an ordinary production request.
+  if (/^\/[\w:-]+(?:\s|$)/.test(text.trimStart())) return { body: text };
+  let body = text;
+  let conversation;
+  if (options.lead) {
+    conversation = newConversationId();
+    body += workBrief(conversation);
+    if (options.suggestion) body += '\n' + options.suggestion;
+    if (usesReference(text)) {
+      const routes = await services.teamRoutes();
+      body += referenceBrief(routes.channel) + routes.instructions;
+    }
+  }
+  if (options.deliver) {
+    const folder = await services.outputFolder().catch(() => null);
+    if (!folder) throw new Error('output-folder');
+    body += deliveryBrief(folder);
+  }
+  return { body, conversation };
+}
+
 export function chatText(text: string) {
   return text
     .split('\n\n[Studio delivery] Save any finished')[0]
+    .split('\n\n[Studio work]')[0]
     .split('\n\n[Studio research]')[0]
     .split('\n\n[Studio reference]')[0];
 }

@@ -1207,7 +1207,7 @@
     "statusNotSetUp": "설정 안 됨",
     "recommended": "권장",
     "docs": "문서 →",
-    "askDesc": "{{godName}}이(가) 누락된 권장 도구 {{count}}개를 대신 설치할 수 있습니다. 디스패치 상자에 내용이 채워지며, 디스패치를 누르기 전에는 아무것도 실행되지 않습니다.",
+    "askDesc": "누락된 권장 도구 {{count}}개의 설치 요청을 채팅에 작성해 드려요. {{godName}}에게 직접 전송해야 설치가 시작돼요.",
     "allReady": "권장 항목이 모두 설치되었습니다. 위의 개별 엔진은 선택 사항입니다. 사용하는 엔진만 설정하세요.",
     "askMichael": "{{godName}}에게 전체 설정 요청",
     "sections": {
@@ -1787,7 +1787,7 @@
   },
   "kanban": {
     "count": "작업 {{count}}개",
-    "newWorkHint": "새 작업은 {{godName}}에게 보내세요 (모니터 탭)",
+    "newWorkHint": "새 작업은 채팅에서 {{godName}}에게 맡기세요.",
     "colTodo": "할 일",
     "colDoing": "진행 중",
     "colBlocked": "막힘",

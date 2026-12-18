@@ -11,8 +11,8 @@
  *
  * The primary action delegates rather than executes: installing software touches
  * the user's machine and can need a password, so the button SEEDS Michael's
- * dispatch box with an exact, verified-by-him contract instead of shelling out
- * from the renderer. The user still presses dispatch. That keeps a real
+ * chat composer with an exact, verified-by-him contract instead of shelling out
+ * from the renderer. The user still presses Send. That keeps a real
  * confirmation step in front of anything that writes outside the app.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -124,7 +124,7 @@ export function SetupPanel({ onDone }: { onDone?: () => void } = {}) {
   const { t } = useTranslation();
   const [tools, setTools] = useState<ToolStatus[] | null>(null);
   const [busy, setBusy] = useState(false);
-  const openTaskDispatch = useStore((s) => s.openTaskDispatch);
+  const openLeadChat = useStore((s) => s.openLeadChat);
 
   const refresh = useCallback(async () => {
     setBusy(true);
@@ -144,7 +144,7 @@ export function SetupPanel({ onDone }: { onDone?: () => void } = {}) {
 
   const askMichael = () => {
     if (missingEssential.length === 0) return;
-    openTaskDispatch(setupPrompt(missingEssential), 'setup');
+    openLeadChat(setupPrompt(missingEssential), 'setup');
     // This panel lives in a modal now — leaving it open would hide the very box
     // we just filled in.
     onDone?.();

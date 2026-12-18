@@ -1207,7 +1207,7 @@
     "statusNotSetUp": "NICHT EINGERICHTET",
     "recommended": "empfohlen",
     "docs": "Doku →",
-    "askDesc": "{{godName}} kann {{count}} fehlendes empfohlenes Tool für dich installieren. Das füllt sein Auftragsfeld aus. Es läuft nichts, bis du es abschickst.",
+    "askDesc": "Im Chat wird ein Entwurf für {{godName}} vorbereitet, um die fehlenden Tools ({{count}}) zu installieren. Die Installation beginnt erst nach dem Senden.",
     "allReady": "Alles Empfohlene ist installiert. Die einzelnen Engines oben sind optional: Richte nur die ein, die du nutzt.",
     "askMichael": "{{godName}} bitten, alles einzurichten",
     "sections": {
@@ -1787,7 +1787,7 @@
   },
   "kanban": {
     "count": "{{count}} Aufgaben",
-    "newWorkHint": "neue Arbeit? Gib sie an {{godName}} weiter (Tab „Monitor“)",
+    "newWorkHint": "Gib neue Aufgaben im Chat an {{godName}} weiter.",
     "colTodo": "ZU TUN",
     "colDoing": "IN ARBEIT",
     "colBlocked": "BLOCKIERT",

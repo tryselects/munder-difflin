@@ -36,6 +36,8 @@ export interface SentEntry {
   id: string;
   /** For feedback, the immutable office file that was being reviewed. */
   outputId?: string;
+  /** Link a lead chat request to the steps the lead actually registers. */
+  conversation?: string;
   text: string;
   /** epoch ms it was sent from the composer */
   ts: number;

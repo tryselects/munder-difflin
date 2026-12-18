@@ -1,3 +1,4 @@
+import { workOrders } from './studioLibrary';
 import { openQuestion } from './humanAsk';
 import { isInboxNudge, wakeIds } from './hiveNudge';
 import type { HistoryItem } from './history';
@@ -115,6 +116,7 @@ export type TeamChatRow = {
   to: string;
   text: string;
   subject?: string;
+  conversation?: string;
   status?: SentEntry['status'] | null;
   delivery?: StudioMail;
 };
@@ -139,6 +141,7 @@ export function teamTimeline(
       to: m.to,
       ts: Date.parse(m.created_at) || 0,
       subject: m.subject,
+      conversation: m.conversation,
       text: m.body || m.subject || m.act,
       delivery: m.to === 'human' && m.act === 'done' && m.body.includes('outputs/') ? m : undefined,
     });
@@ -160,12 +163,44 @@ export function teamTimeline(
         ts: row.ts,
         text: row.text,
         status: row.status,
+        conversation: 'conversation' in row ? row.conversation : undefined,
         from: row.mine ? 'human' : id,
         to: row.mine ? id : 'human',
       });
     }
   }
   return rows.sort((a, b) => a.ts - b.ts);
+}
+
+// Use exactly the same grouping as Tasks, including legacy conversation
+// IDs stored in descriptions. Never guess from title similarity or timing.
+export function chatWorkLinks(rows: TeamChatRow[], tasks: Parameters<typeof workOrders>[0]) {
+  const orders = workOrders(tasks, []);
+  const byId = new Set(orders.map((order) => order.id));
+  const byStep = new Map(orders.flatMap((order) => order.items.map((step) => [step.id, order.id] as const)));
+  const links = new Map<string, string>();
+  const firstHandoff = new Map<string, string>();
+  const requests = new Set<string>();
+  for (const row of rows) {
+    if (row.status === 'failed' || row.status === 'queued' || row.status === 'dropped') continue;
+    let id = row.conversation;
+    if (!id || !byId.has(id)) {
+      // Older handoffs often carry a ticket number instead of a conversation.
+      if (row.from === 'human') continue;
+      const tickets = (row.subject || row.text).match(/\b[A-Za-z]+-\d+\b/g) ?? [];
+      const matches = new Set(tickets.map((ticket) => byStep.get(ticket)).filter(Boolean));
+      if (matches.size !== 1) continue;
+      id = [...matches][0];
+    }
+    if (!id) continue;
+    if (row.from === 'human') requests.add(id);
+    if (row.from === 'human' || row.to === 'human') links.set(row.id, id);
+    else if (!firstHandoff.has(id)) firstHandoff.set(id, row.id);
+  }
+  for (const [id, row] of firstHandoff) {
+    if (!requests.has(id)) links.set(row, id);
+  }
+  return links;
 }
 
 type RequestTask = {

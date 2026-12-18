@@ -1207,7 +1207,7 @@
     "statusNotSetUp": "NON CONFIGURATO",
     "recommended": "consigliato",
     "docs": "documentazione →",
-    "askDesc": "{{godName}} può installare per te {{count}} strumento consigliato mancante. Questo compila la sua casella di assegnazione: non parte nulla finché non premi «assegna».",
+    "askDesc": "La chat prepara una bozza per chiedere a {{godName}} di installare gli strumenti mancanti ({{count}}). L’installazione inizia solo dopo l’invio.",
     "allReady": "Tutto ciò che è consigliato è installato. I singoli motori qui sopra sono facoltativi: configura solo quelli che usi.",
     "askMichael": "chiedi a {{godName}} di configurare tutto",
     "sections": {
@@ -1787,7 +1787,7 @@
   },
   "kanban": {
     "count": "{{count}} attività",
-    "newWorkHint": "nuovo lavoro? assegnalo a {{godName}} (scheda monitor)",
+    "newWorkHint": "Affida i nuovi compiti a {{godName}} in chat.",
     "colTodo": "DA FARE",
     "colDoing": "IN CORSO",
     "colBlocked": "BLOCCATE",

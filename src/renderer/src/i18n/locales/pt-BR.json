@@ -1207,7 +1207,7 @@
     "statusNotSetUp": "NÃO CONFIGURADO",
     "recommended": "recomendado",
     "docs": "docs →",
-    "askDesc": "{{godName}} pode instalar para você a ferramenta recomendada que falta ({{count}}). Isso preenche a caixa de envio: nada roda até você clicar em enviar.",
+    "askDesc": "O chat prepara um rascunho para pedir a {{godName}} que instale as ferramentas que faltam ({{count}}). A instalação só começa após o envio.",
     "allReady": "Tudo o que é recomendado está instalado. Os motores acima são opcionais: configure só os que você usa.",
     "askMichael": "pedir para {{godName}} configurar tudo",
     "sections": {
@@ -1787,7 +1787,7 @@
   },
   "kanban": {
     "count": "{{count}} tarefas",
-    "newWorkHint": "trabalho novo? envie para {{godName}} (aba monitor)",
+    "newWorkHint": "Peça a {{godName}} que cuide das novas tarefas pelo chat.",
     "colTodo": "A FAZER",
     "colDoing": "FAZENDO",
     "colBlocked": "BLOQUEADO",

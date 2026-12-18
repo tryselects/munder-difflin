@@ -1,4 +1,3 @@
-import { DispatchToggle, TaskDispatch } from './TaskDispatch';
 import { useOutputTitles } from './useStudioGroups';
 import { ownerName, passed } from './OutputVersions';
 import type { ReviewState } from '@shared/studioReview';
@@ -17,6 +16,7 @@ import {
   LuFolderOpen,
   LuLayoutGrid,
   LuList,
+  LuListTodo,
   LuMusic,
   LuPlay,
   LuImage,
@@ -127,12 +127,17 @@ export function OutputBrowser({
   showGallery,
 }: Props) {
   const titles = useOutputTitles(groups);
-  const dispatching = useStore((s) => !!s.ccTabRequest?.dispatch);
-  const openTaskDispatch = useStore((s) => s.openTaskDispatch);
   const [layout, setLayout] = useState<'grid' | 'list'>('grid');
   const [filter, setFilter] = useState<(typeof types)[number]>('all');
   const [expanded, setExpanded] = useState<string>();
   const current = expanded ?? focused ?? orders[0]?.id;
+  // Jump to the linked order once, including when the ledger arrives after
+  // navigation. A later poll must not drag the user back to this row.
+  const linked = useRef<HTMLButtonElement>(null);
+  const hasLinkedOrder = !!focused && orders.some((order) => order.id === focused);
+  useEffect(() => {
+    if (hasLinkedOrder) linked.current?.scrollIntoView({ block: 'start' });
+  }, [focused, hasLinkedOrder]);
   const filters = ko
     ? ['전체', '납품본', '영상', '이미지', '문서', '기타']
     : ['All', 'Finals', 'Videos', 'Images', 'Docs', 'Other'];
@@ -214,13 +219,10 @@ export function OutputBrowser({
         <small>{tasks ? orders.length + (ko ? '건' : '') : items.length + (ko ? '개' : '')}</small>
         <span className="ob-space" />
         {tasks ? (
-          <>
-            <button onClick={showGallery}>
-              {ko ? '전체 결과물' : 'Outputs'}
-              <LuArrowUpRight />
-            </button>
-            <DispatchToggle />
-          </>
+          <button onClick={showGallery}>
+            {ko ? '전체 결과물' : 'Outputs'}
+            <LuArrowUpRight />
+          </button>
         ) : (
           <>
             {iconToggle('grid', ko ? '갤러리' : 'Gallery')}
@@ -235,7 +237,6 @@ export function OutputBrowser({
           </>
         )}
       </header>
-      {tasks && <TaskDispatch />}
       {!tasks && (
         <div className="ob-filters">
           {types.map((t, i) => (
@@ -263,6 +264,7 @@ export function OutputBrowser({
             return (
               <section key={job.id} className="ob-order">
                 <button
+                  ref={job.id === focused ? linked : undefined}
                   className="ob-order-head"
                   aria-expanded={shown}
                   onClick={() => setExpanded(shown ? '' : job.id)}
@@ -317,13 +319,13 @@ export function OutputBrowser({
             <div className="ob-files">{rest.map(tile)}</div>
           </>
         )}
-        {!dispatching && !(tasks ? orders.length : items.length) && (
+        {!(tasks ? orders.length : items.length) && (
           <div className="studio-empty">
-            <LuClapperboard />
+            {tasks ? <LuListTodo /> : <LuClapperboard />}
             {tasks
               ? ko
-                ? '아직 작업이 없어요.'
-                : 'No tasks yet.'
+                ? '채팅에서 맡긴 일이 등록되면 여기에 표시돼요.'
+                : 'Work assigned in chat will appear here once registered.'
               : filter === 'final'
                 ? ko
                   ? '영상 검수 후 버전 탭에서 납품본을 지정하세요.'
@@ -331,12 +333,16 @@ export function OutputBrowser({
                 : ko
                   ? '표시할 결과물이 없어요.'
                   : 'No matching files.'}
-            <button
-              className="studio-action"
-              onClick={filter === 'final' ? () => setFilter('video') : () => openTaskDispatch()}
-            >
-              {filter === 'final' ? (ko ? '영상 보기' : 'Videos') : ko ? '업무 지시' : 'Dispatch'}
-            </button>
+            {!tasks && (
+              <button
+                className="studio-action"
+                onClick={
+                  filter === 'final' ? () => setFilter('video') : () => useStore.getState().openLeadChat()
+                }
+              >
+                {filter === 'final' ? (ko ? '영상 보기' : 'Videos') : ko ? '채팅 열기' : 'Open chat'}
+              </button>
+            )}
           </div>
         )}
       </div>

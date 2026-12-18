@@ -1,4 +1,7 @@
-import { chatText, referenceBrief, usesReference } from '@shared/officeOutputs';
+import { chatText, prepareChatMessage } from '@shared/officeOutputs';
+import { LuArrowUp, LuX } from 'react-icons/lu';
+import { ChatTools } from './ChatTools';
+import { useStudioDraft, type DispatchDraft } from './useStudioDraft';
 import { ClipboardEvent, DragEvent, KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { StuckQueueNotice } from './StuckQueueNotice';
 import { useTranslation } from 'react-i18next';
@@ -31,10 +34,10 @@ interface Attachment {
   name: string;
 }
 
-// Prepended (only to the enqueued value, never the visible draft) when the
-
 export interface MessageQueueComposerProps {
   chat?: boolean;
+  prefill?: { scope?: string; text?: string };
+  onSubmitted?: () => void;
   agent: Agent;
 }
 
@@ -43,8 +46,48 @@ export interface MessageQueueComposerProps {
  * messages park in a per-agent queue and are submitted to the agent's Claude
  * TUI one-by-one as soon as it goes idle (see useHive's flush loop).
  */
-export function MessageQueueComposer({ agent,chat }: MessageQueueComposerProps) {
+export function MessageQueueComposer(props: MessageQueueComposerProps) {
+  if (!props.chat) return <Composer {...props} />;
+  const { agent, prefill } = props;
+  // Keep existing first-run and unsent task drafts. A prefilled issue or
+  // follow-up must not replace the lead's general chat draft.
+  const scope = agent.isGod
+    ? prefill?.scope
+      ? 'dispatch:' + prefill.scope
+      : 'dispatch'
+    : 'chat:' + agent.id;
+  return <ChatComposer key={scope} {...props} scope={scope} />;
+}
+
+function ChatComposer(props: MessageQueueComposerProps & { scope: string }) {
+  const draft = useStudioDraft<DispatchDraft>(props.scope, {
+    text: props.prefill?.text ?? '',
+    to: '',
+    deliver: true,
+  });
+  return <Composer {...props} studio={draft} />;
+}
+
+function Composer({
+  agent,
+  chat,
+  prefill,
+  studio,
+  onSubmitted,
+}: MessageQueueComposerProps & {
+  studio?: ReturnType<typeof useStudioDraft<DispatchDraft>>;
+}) {
   const { t, i18n } = useTranslation();
+  const ko = i18n.language.startsWith('ko');
+  const agents = useStore((s) => (studio && agent.isGod ? s.agents : undefined));
+  const candidates = agents?.filter((a) => !a.isGod) ?? [];
+  const owner = agent.isGod ? studio?.draft.to : undefined;
+  const suggested = owner ? candidates.find((a) => a.id === owner) : undefined;
+  const missingOwner = !!owner && !suggested;
+  const returnToChat = () => {
+    const state = useStore.getState();
+    if (prefill?.scope && state.ccTabRequest?.chatDraft === prefill) state.requestCommandCenterTab('chat');
+  };
   // The agent menu's Message (0.5.3, F25): open the agent, then put the
   // caret here. A window event rather than a store field, because focus is
   // a one-off, not state anyone else reads.
@@ -59,18 +102,23 @@ export function MessageQueueComposer({ agent,chat }: MessageQueueComposerProps) 
   }, [agent.id]);
   const rtl = useRtl();
   const queue = useStore((s) => s.messageQueues[agent.id]) ?? EMPTY_QUEUE;
-  const visibleQueue = chat ? queue.filter(m=>m.person) : queue;
+  const visibleQueue = chat ? queue.filter((m) => m.person) : queue;
   const enqueueMessage = useStore((s) => s.enqueueMessage);
   const withdrawQueuedMessage = useStore((s) => s.withdrawQueuedMessage);
   const releaseQueuedMessage = useStore((s) => s.releaseQueuedMessage);
   const clearQueue = useStore((s) => s.clearQueue);
 
-  // Draft lives in the store, keyed by agent — switching agents remounts this
-  // component, and component-local state would silently eat the typed text.
-  const text = useStore((s) => s.drafts[agent.id] ?? '');
+  // Keep the terminal's per-agent draft separate from Studio chat.
+  const terminalText = useStore((s) => s.drafts[agent.id] ?? '');
+  const text = studio?.draft.text ?? terminalText;
   const setDraft = useStore((s) => s.setDraft);
-  const setText = (t: string) => setDraft(agent.id, t);
-
+  const setText = (value: string) => {
+    if (studio) studio.update({ text: value });
+    else setDraft(agent.id, value);
+  };
+  useEffect(() => {
+    if (prefill) boxRef.current?.focus();
+  }, [prefill]);
 
   // The draft box is the terminal's twin — it should read at the same size the
   // agent's output does, at every zoom level.
@@ -79,29 +127,36 @@ export function MessageQueueComposer({ agent,chat }: MessageQueueComposerProps) 
 
   const idle = agent.status === 'idle';
 
-  // Only the god/Michael agent gets the delegation toggle. Default OFF.
-
-  // Files/images staged for the next message. Component-local: switching agents
-  // remounts this component, so attachments are cleared on tab switch (drafts
-  // persist in the store, attachments deliberately don't carry over).
-  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  // Terminal attachments are transient. Studio attachments travel only
+  // with the draft for this office, recipient and optional prefill.
+  const [files, setFiles] = useState<Attachment[]>([]);
+  const attachments = studio ? (studio.draft.attachments ?? []) : files;
   const [dragOver, setDragOver] = useState(false);
-
-  const addAttachments = (incoming: Attachment[]) =>
-    setAttachments((prev) => {
-      const seen = new Set(prev.map((a) => a.path));
-      const fresh = incoming.filter((a) => a.path && !seen.has(a.path));
-      return fresh.length ? [...prev, ...fresh] : prev;
-    });
-
-  const removeAttachment = (path: string) =>
-    setAttachments((prev) => prev.filter((a) => a.path !== path));
+  const [preparing, setPreparing] = useState(false);
+  const [error, setError] = useState('');
+  const latest = useRef(attachments);
+  latest.current = attachments;
+  function setAttachments(next: Attachment[]) {
+    latest.current = next;
+    if (studio) studio.update({ attachments: next });
+    else setFiles(next);
+  }
+  function addAttachments(incoming: Attachment[]) {
+    const all = new Map(latest.current.map((a) => [a.path, a]));
+    for (const file of incoming) if (file.path) all.set(file.path, file);
+    setAttachments([...all.values()]);
+  }
+  const removeAttachment = (path: string) => setAttachments(attachments.filter((a) => a.path !== path));
 
   // '+' button → OS picker: any file, PDFs and videos included, and folders
   // (0.5.3, I8); where one picker cannot take both, one button per kind.
   const pickFiles = async (want: AttachWant) => {
-    const res = await window.cth.attachFiles(want);
-    if (res.ok) addAttachments(res.files);
+    try {
+      const res = await window.cth.attachFiles(want);
+      if (res.ok && res.files.length) addAttachments(res.files);
+    } catch {
+      setError(ko ? '파일을 첨부하지 못했어요.' : 'Could not attach files.');
+    }
   };
 
   // Drop files onto the composer → resolve each to its absolute path.
@@ -109,7 +164,7 @@ export function MessageQueueComposer({ agent,chat }: MessageQueueComposerProps) 
     e.preventDefault();
     setDragOver(false);
     const dropped = Array.from(e.dataTransfer?.files ?? []);
-    if (!dropped.length) return;
+    if (preparing || !dropped.length) return;
     const atts = dropped
       .map((f) => ({ path: window.cth.pathForFile(f), name: f.name }))
       .filter((a) => a.path);
@@ -121,37 +176,51 @@ export function MessageQueueComposer({ agent,chat }: MessageQueueComposerProps) 
   // The rule and the handler are shared with the professional composers
   // (0.5.3, bug 8): components/pasteAttachments.
   const onPaste = async (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    if (preparing) return;
     const atts = await attachmentsFromPaste(e);
     if (atts.length) addAttachments(atts);
   };
 
-  const [preparing, setPreparing] = useState(false);
-  const [routeError, setRouteError] = useState(false);
-  const canSend = !preparing && (!!text.trim() || attachments.length > 0);
+  const canSend = !preparing && !missingOwner && (!!text.trim() || attachments.length > 0);
   const queueIt = async () => {
     if (!canSend) return;
-    setRouteError(false);
-    // Prepend an "Attached files:" block using the same path-based convention as
-    // the Slack inbound path (useHive.ts) so agents Read the files directly.
-    const body = attachments.length
-      ? (text.trim()
-          ? `${text}\n\nAttached files:\n`
-          : 'Attached files:\n') + attachments.map((a) => `- ${a.path} (${a.name})`).join('\n')
+    setError('');
+    const message = attachments.length
+      ? (text.trim() ? text + '\n\n' : '') +
+        'Attached files:\n' +
+        attachments.map((a) => `- ${a.path} (${a.name})`).join('\n')
       : text;
-    let instructions = '';
-    if (chat && agent.isGod && usesReference(body) && !body.startsWith('/')) {
+    let body = message;
+    let conversation: string | undefined;
+    if (studio) {
       setPreparing(true);
       try {
-        const routes = await window.cth.teamRoutes();
-        instructions = referenceBrief(routes.channel) + routes.instructions;
-      } catch {
-        setRouteError(true);
+        ({ body, conversation } = await prepareChatMessage(
+          message,
+          {
+            lead: !!agent.isGod,
+            deliver: studio.draft.deliver,
+            suggestion:
+              suggested && t('commandCenter.dispatchSuggestion', { name: suggested.name, id: suggested.id }),
+          },
+          window.cth,
+        ));
+      } catch (cause) {
+        setError(
+          cause instanceof Error && cause.message === 'output-folder'
+            ? ko
+              ? '결과물 폴더를 열 수 없어요. 폴더를 확인하거나 저장 옵션을 꺼 주세요.'
+              : 'Check the Outputs folder or turn off saving.'
+            : ko
+              ? '팀 스킬을 불러올 수 없어요.'
+              : 'Could not load team skills.',
+        );
         return;
       } finally {
         setPreparing(false);
       }
     }
-    enqueueMessage(agent.id, body + instructions, { person: true });
+    enqueueMessage(agent.id, body, { person: true, conversation });
     // Counted HERE, at the composer's submit, and NOT inside enqueueMessage:
     // that store action is also how work orders, Slack inbound, nudges and
     // compact commands reach an agent, and none of those is a person sending a
@@ -159,8 +228,14 @@ export function MessageQueueComposer({ agent,chat }: MessageQueueComposerProps) 
     // Enter never counts. (TELEMETRY.md → message_sent)
     void window.cth.trackMessageSent('composer');
     notePersonSent(agent.id);
-    setText('');
-    setAttachments([]);
+    onSubmitted?.();
+    if (studio) {
+      studio.clearIfUnchanged();
+      returnToChat();
+    } else {
+      setText('');
+      setAttachments([]);
+    }
   };
 
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -208,6 +283,7 @@ export function MessageQueueComposer({ agent,chat }: MessageQueueComposerProps) 
 
   return (
     <div
+      className={studio ? 'chat-composer' : undefined}
       onDragOver={(e) => { e.preventDefault(); if (!dragOver) setDragOver(true); }}
       onDragLeave={(e) => {
         // Only clear when the cursor actually leaves the composer, not on child enter.
@@ -227,7 +303,11 @@ export function MessageQueueComposer({ agent,chat }: MessageQueueComposerProps) 
         padding: 8,
         boxShadow: dragOver ? 'inset 0 0 0 2px var(--cth-lilac)' : undefined
       }}>
-      {routeError && <small role="alert">{i18n.language.startsWith('ko') ? '팀 스킬을 불러올 수 없어요.' : 'Could not load team skills.'}</small>}
+      {error && <small role="alert">{error}</small>}
+      {studio?.failed && (
+        <small role="alert">{ko ? '초안을 저장하지 못했어요.' : 'Could not save draft.'}</small>
+      )}
+      {missingOwner && <small role="alert">{ko ? '담당자를 다시 선택하세요.' : 'Choose a new owner.'}</small>}
       <SeasonCorner agent={agent} crowded={queue.length > 0} />
       {dragOver && (
         <span style={{
@@ -362,6 +442,7 @@ export function MessageQueueComposer({ agent,chat }: MessageQueueComposerProps) 
                 overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis', maxWidth: 180
               }}>{a.name}</span>
               <button
+                disabled={preparing}
                 onClick={() => removeAttachment(a.path)}
                 title={t('queueComposer.removeAttachment')}
                 style={{
@@ -377,9 +458,42 @@ export function MessageQueueComposer({ agent,chat }: MessageQueueComposerProps) 
         </div>
       )}
 
-      {/* Composer — full-width input above a single tidy control bar (cc-ui-polish),
-          with file/image attachment chips + paste-to-attach (rich-composer). */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      {studio && (prefill?.scope || studio.restored || owner || !studio.draft.deliver) && (
+        <div className="chat-draft-options">
+          {prefill?.scope && (
+            <button type="button" disabled={preparing} onClick={returnToChat}>
+              {ko ? '일반 채팅으로 돌아가기' : 'Back to chat'}
+            </button>
+          )}
+          {studio.restored && (
+            <button
+              type="button"
+              disabled={preparing}
+              onClick={() => {
+                studio.clear();
+                returnToChat();
+              }}
+            >
+              {ko ? '초안 지우기' : 'Clear draft'} <LuX />
+            </button>
+          )}
+          {owner && (
+            <button type="button" disabled={preparing} onClick={() => studio.update({ to: '' })}>
+              {ko ? '담당자 추천 · ' : 'Suggested · '}
+              {suggested?.name ?? owner} <LuX />
+            </button>
+          )}
+          {!studio.draft.deliver && (
+            <button type="button" disabled={preparing} onClick={() => studio.update({ deliver: true })}>
+              {ko ? '버전별 저장 꺼짐' : 'Version saving off'} <LuX />
+            </button>
+          )}
+        </div>
+      )}
+      <div
+        className={studio ? 'chat-input' : undefined}
+        style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
+      >
         <textarea
           ref={boxRef}
           readOnly={preparing}
@@ -390,7 +504,16 @@ export function MessageQueueComposer({ agent,chat }: MessageQueueComposerProps) 
           onKeyDown={onKey}
           onPaste={onPaste}
           rows={5}
-          placeholder={chat || idle ? t('queueComposer.messagePlaceholder', { name: agent.name }) : t('queueComposer.busyPlaceholder', { name: agent.name })}
+          aria-label={chat ? (ko ? agent.name + '에게 메시지' : 'Message ' + agent.name) : undefined}
+          placeholder={
+            chat && agent.isGod
+              ? ko
+                ? agent.name + '에게 작업을 맡기거나 메시지를 보내세요'
+                : 'Ask ' + agent.name + ' to start work or send a message'
+              : chat || idle
+                ? t('queueComposer.messagePlaceholder', { name: agent.name })
+                : t('queueComposer.busyPlaceholder', { name: agent.name })
+          }
           style={{
             width: '100%',
             resize: 'vertical',
@@ -407,32 +530,82 @@ export function MessageQueueComposer({ agent,chat }: MessageQueueComposerProps) 
             // boxShadow here would outrank the stylesheet and the focus state
             // would silently never apply.
             fontFamily: 'var(--cth-font-mono)',
-            fontSize: composerFontSize, lineHeight: `${composerLineHeight}px`,
+            fontSize: composerFontSize,
+            lineHeight: `${composerLineHeight}px`,
             color: 'var(--cth-ink-900)',
             outline: 'none',
-            boxSizing: 'border-box'
+            boxSizing: 'border-box',
           }}
         />
-        {/* Control bar: Attach + Send aligned right. flexWrap so a
-            narrow sidebar wraps the buttons onto a second row instead of
-            pushing Send off-screen. */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, rowGap: 6, flexWrap: 'wrap', minWidth: 0 }}>
-          <span style={{ flex: 1 }} />
-          {attachWants(window.cth.platform).map((w) => (
-            <PixelButton key={w} variant="secondary" size="sm" onClick={() => { void pickFiles(w); }}>
+        {studio ? (
+          <div className="chat-controls">
+            <ChatTools
+              ko={ko}
+              lead={agent.isGod ? agent.name : undefined}
+              draft={studio.draft}
+              candidates={candidates}
+              change={studio.update}
+              attach={pickFiles}
+              disabled={preparing}
+              focusInput={() => boxRef.current?.focus()}
+              onSubmitted={onSubmitted}
+            />
+            <button
+              className="chat-send"
+              type="button"
+              disabled={!canSend}
+              aria-label={t('commandBar.send')}
+              title={t('commandBar.send')}
+              onClick={() => void queueIt()}
+            >
+              <LuArrowUp aria-hidden />
+            </button>
+          </div>
+        ) : (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              rowGap: 6,
+              flexWrap: 'wrap',
+              minWidth: 0,
+            }}
+          >
+            {/* Control bar: Attach + Send aligned right. flexWrap so a
+              narrow sidebar wraps the buttons onto a second row instead of
+              pushing Send off-screen. */}
+            <span style={{ flex: 1 }} />
+            {attachWants(window.cth.platform).map((w) => (
+              <PixelButton
+                key={w}
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  void pickFiles(w);
+                }}
+              >
+                <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+                  <Icon name="plus" /> {t(w === 'folders' ? 'queueComposer.folder' : 'queueComposer.files')}
+                </span>
+              </PixelButton>
+            ))}
+            {/* Halloween (Track W4a): Send is a candle. */}
+            <PixelButton
+              variant="primary"
+              size="sm"
+              onClick={queueIt}
+              disabled={!canSend}
+              dataAttrs={{ 'data-cth-ignite': '1' }}
+              style={{ position: 'relative' }}
+            >
               <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-                <Icon name="plus" /> {t(w === 'folders' ? 'queueComposer.folder' : 'queueComposer.files')}
+                {t('commandBar.send')} <Icon name="arrow-right" />
               </span>
+              <Ignite />
             </PixelButton>
-          ))}
-          {/* Halloween (Track W4a): Send is a candle. */}
-          <PixelButton variant="primary" size="sm" onClick={queueIt} disabled={!canSend} dataAttrs={{ 'data-cth-ignite': '1' }} style={{ position: 'relative' }}>
-            <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-              {t('commandBar.send')} <Icon name="arrow-right" />
-            </span>
-            <Ignite />
-          </PixelButton>
-        </div>
+          </div>
+        )}
       </div>
     </div>
   );

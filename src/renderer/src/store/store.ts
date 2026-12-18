@@ -344,14 +344,14 @@ interface State {
   reorderAgents: (fromId: string, toId: string) => void; // move agent fromId into toId's slot (AgentStrip drag-reorder) and persist the new order
   /** One-shot request to open a Command-Center tab (e.g. clicking the office
    *  task board → 'tasks'). `seq` makes repeated identical requests distinct. */
-  ccTabRequest: { tab: string; seq: number; dispatch?: { text?: string; scope?: string } } | null;
+  ccTabRequest: { tab: string; seq: number; chatDraft?: { text?: string; scope?: string } } | null;
   requestCommandCenterTab: (tab: string) => void;
   /** The task shown over the current panel, or over the fullscreen terminal. */
   taskDetailId: string | null;
   openTaskDetail: (id: string) => void;
   closeTaskDetail: () => void;
-  /** Open Tasks and its composer together. Optional prefills have their own draft. */
-  openTaskDispatch: (text?: string, scope?: string) => void;
+  /** Open the lead's chat composer. Optional prefills have their own draft. */
+  openLeadChat: (text?: string, scope?: string) => void;
   /** Unsent ASK ME answer drafts, keyed by task id — so switching tabs (which
    *  unmounts the ask-me view) doesn't eat a half-typed answer. Each keeps the
    *  question it was written on (`key`: picksKey), like the picks: a note is
@@ -392,7 +392,7 @@ interface State {
   /** Park a message for an agent. Returns nothing; the flush loop delivers it.
    *  `meta.instruction`, when set, is what gets typed into the PTY instead of
    *  `text` (UI/card surfaces still show `text`). */
-    enqueueMessage: (agentId: string, text: string, meta?: { slack?: { channel: string; thread_ts: string }; instruction?: string; precondition?: QueuedMessage['precondition']; compactUsed?: number; switchClear?: boolean; fromHuman?: boolean; person?: boolean; front?: boolean; outputId?: string }) => void;
+    enqueueMessage: (agentId: string, text: string, meta?: { slack?: { channel: string; thread_ts: string }; instruction?: string; precondition?: QueuedMessage['precondition']; compactUsed?: number; switchClear?: boolean; fromHuman?: boolean; person?: boolean; front?: boolean; outputId?: string; conversation?: string }) => void;
   /** Record something the person sent outside the queue (a steer, which reaches
    *  the agent on its next turn and is never parked), so the thread shows it
    *  beside everything else they sent. */
@@ -1116,16 +1116,16 @@ export const useStore = create<State>((set, get) => ({
   taskDetailId: null,
   openTaskDetail: (id) => set({ taskDetailId: id }),
   closeTaskDetail: () => set({ taskDetailId: null }),
-  openTaskDispatch: (text, scope) => set((s) => {
+  openLeadChat: (text, scope) => set((s) => {
     const lead = s.agents.find((a) => a.isGod);
     if (!lead) return s;
     if (lead.id !== s.selectedId) persistAgents(s.agents, lead.id);
     return {
       selectedId: lead.id,
-      fullscreenAgentId: s.fullscreenAgentId ? lead.id : null,
+      fullscreenAgentId: null,
       agentPaneOpen: true,
       taskDetailId: null,
-      ccTabRequest: { tab: 'tasks', seq: (s.ccTabRequest?.seq ?? 0) + 1, dispatch: { text, scope } }
+      ccTabRequest: { tab: 'chat', seq: (s.ccTabRequest?.seq ?? 0) + 1, chatDraft: { text, scope } }
     };
   }),
   answerDrafts: {},
@@ -1201,7 +1201,7 @@ export const useStore = create<State>((set, get) => ({
       // already has its own line in the activity digest or the hive ledger.
       // Drawing it as a bubble from the person would be a lie about who said it.
       if (!meta?.fromHuman && !meta?.person) return { messageQueues, agents };
-      const entry: SentEntry = { id: msg.id, text: msg.text, ts: msg.ts, status: 'queued', outputId: meta.outputId };
+      const entry: SentEntry = { id: msg.id, text: msg.text, ts: msg.ts, status: 'queued', outputId: meta.outputId, conversation: meta.conversation };
       noteInLedger(agentId, msg.text, s.agents);
       const sentLog = { ...s.sentLog, [agentId]: [...(s.sentLog[agentId] ?? []), entry].slice(-SENT_LOG_CAP) };
       persistSentLog(sentLog);

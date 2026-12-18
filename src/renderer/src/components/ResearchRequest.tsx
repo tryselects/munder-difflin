@@ -1,7 +1,15 @@
 import { useState } from 'react';
-import { channelBrief, channelUrl, referenceBrief } from '@shared/officeOutputs';
+import { useRtl } from '@/i18n/useDirection';
+import {
+  channelBrief,
+  channelUrl,
+  newConversationId,
+  referenceBrief,
+  workBrief,
+} from '@shared/officeOutputs';
 
-export function ResearchRequest({ ko, leader }: { ko: boolean; leader: string }) {
+export function ResearchRequest({ ko, leader, onSent }: { ko: boolean; leader: string; onSent: () => void }) {
+  const rtl = useRtl();
   const [value, setValue] = useState('');
   const [sending, setSending] = useState(false);
   const [status, setStatus] = useState('');
@@ -12,24 +20,26 @@ export function ResearchRequest({ ko, leader }: { ko: boolean; leader: string })
     setStatus('');
     try {
       const routes = await window.cth.teamRoutes();
+      const conversation = newConversationId();
       const result = await window.cth.hiveSend(
         {
           to: 'god',
           act: 'request',
+          conversation,
           subject: ko ? '채널 분석' : 'Channel research',
-          body: channelBrief(url, ko, routes.channel) + routes.instructions,
+          body: channelBrief(url, ko, routes.channel) + routes.instructions + workBrief(conversation),
         },
         'human',
       );
       if (!result.ok) throw Error(result.error);
       setValue('');
+      onSent();
+    } catch {
       setStatus(
         ko
-          ? leader + '에게 전달했어요. 채팅에서 진행 상황을 확인하세요.'
-          : 'Sent to ' + leader + '. Follow progress in Chat.',
+          ? '분석 요청을 보내지 못했어요. 다시 시도해 주세요.'
+          : 'Could not send the request. Please try again.',
       );
-    } catch (error) {
-      setStatus((ko ? '전달 실패 · ' : 'Failed · ') + String(error));
     } finally {
       setSending(false);
     }
@@ -38,7 +48,7 @@ export function ResearchRequest({ ko, leader }: { ko: boolean; leader: string })
     <div className="studio-research">
       <p>
         {ko
-          ? '유튜브 최신 쇼츠 100편의 제목·조회수·게시일·길이를 비교해요. PD가 고른 인기작 1~3편만 정밀 분석하고 결과물에 저장해요.'
+          ? '최신 쇼츠 100편을 비교하고, 팀장이 고른 인기작 1~3편만 정밀 분석해 결과물에 저장해요.'
           : 'Compare metadata for 100 recent Shorts. Analyze only 1–3 top picks from the PD. See Outputs for evidence.'}
       </p>
       <form
@@ -49,9 +59,10 @@ export function ResearchRequest({ ko, leader }: { ko: boolean; leader: string })
       >
         <input
           type="url"
+          dir={rtl ? 'auto' : undefined}
           required
           aria-label={ko ? '채널 URL' : 'Channel URL'}
-          placeholder="https://www.youtube.com/@channel"
+          placeholder="https://youtube.com/@channel"
           value={value}
           disabled={sending}
           onChange={(e) => {
@@ -59,10 +70,18 @@ export function ResearchRequest({ ko, leader }: { ko: boolean; leader: string })
             setValue(e.target.value);
           }}
         />
-        <button disabled={!url || sending}>{ko ? '분석 요청' : 'Request analysis'}</button>
+        <button className="studio-action" disabled={!url || sending}>
+          {sending
+            ? ko
+              ? '전송 중…'
+              : 'Sending…'
+            : ko
+              ? leader + '에게 분석 요청'
+              : 'Ask ' + leader + ' to analyze'}
+        </button>
       </form>
       {value && !url && <p>{ko ? '유튜브 채널 주소를 입력하세요.' : 'Enter a YouTube channel URL.'}</p>}
-      {status && <p role="status">{status}</p>}
+      {status && <p role="alert">{status}</p>}
     </div>
   );
 }
@@ -101,7 +120,8 @@ export function ReferenceRequest({
             pick +
             '\nSource · ') +
         source.trim() +
-        referenceBrief(routes.channel, run, id) + routes.instructions;
+        referenceBrief(routes.channel, run, id) +
+        routes.instructions;
       const result = await window.cth.hiveSend(
         {
           to: 'god',
@@ -154,7 +174,9 @@ export function ReferenceRequest({
             setStatus('');
           }}
         />
-        <button className="studio-action" disabled={!source.trim() || busy}>{ko ? '제작 요청' : 'Request edit'}</button>
+        <button className="studio-action" disabled={!source.trim() || busy}>
+          {ko ? '제작 요청' : 'Request edit'}
+        </button>
       </form>
       {status && <p role="status">{status}</p>}
     </details>

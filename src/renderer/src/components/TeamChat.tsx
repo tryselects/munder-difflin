@@ -3,10 +3,16 @@ import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from 'react-i18next';
 import { MarkdownPreview } from '@/markdown/MarkdownPreview';
 import { useAskCards } from './AskMeTab';
-import { LuArrowRight, LuCircleCheck } from 'react-icons/lu';
+import { LuArrowRight, LuCircleCheck, LuListTodo } from 'react-icons/lu';
 import type { HistoryItem } from '@shared/history';
 import { chatText } from '@shared/officeOutputs';
-import { teamTimeline, withChatRequests, pendingDispatches, type StudioMail } from '@shared/studioChat';
+import {
+  chatWorkLinks,
+  teamTimeline,
+  withChatRequests,
+  pendingDispatches,
+  type StudioMail,
+} from '@shared/studioChat';
 import { useStore } from '@/store/store';
 import { SpritePortrait } from './SpritePortrait';
 import { useChatNames } from './chatNames';
@@ -17,9 +23,13 @@ import { clockOf } from './historyModel';
 
 export function TeamChat({
   onOutput,
+  onWork,
+  onRequests,
   requestsOnly,
 }: {
   onOutput: (m: StudioMail) => void;
+  onWork: (id: string) => void;
+  onRequests: () => void;
   requestsOnly: boolean;
 }) {
   const { cards, waiting, tasks, loading } = useAskCards(true);
@@ -32,6 +42,10 @@ export function TeamChat({
   const sent = useStore((s) => s.sentLog);
   // Only store a manual choice for this visit. The leader can load after chat opens.
   const [recipient, setRecipient] = useState<string>();
+  const prefill = useStore((s) => s.ccTabRequest?.chatDraft);
+  useEffect(() => {
+    if (prefill) setRecipient(undefined);
+  }, [prefill]);
   const target = agents.find((a) => a.id === recipient) ?? agents.find((a) => a.isGod);
   const thread = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
@@ -67,6 +81,7 @@ export function TeamChat({
     [members, mail, sent, history],
   );
   const rows = useMemo(() => withChatRequests(messages, tasks), [messages, tasks]);
+  const links = useMemo(() => chatWorkLinks(messages, tasks), [messages, tasks]);
   const byTask = new Map(cards.map((card) => [card.task.id, card]));
   const byId = new Map(agents.map((a) => [a.id, a]));
   const name = useChatNames(ko);
@@ -85,7 +100,7 @@ export function TeamChat({
     const observer = new ResizeObserver(pin);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [last?.id, last?.status, rows.length, requestsOnly]);
+  }, [last?.id, last?.status, rows.length, links.size, requestsOnly]);
   const requestsLabel = ko ? '받은 요청' : 'Requests';
   const today = new Date().toDateString();
   return (
@@ -98,7 +113,7 @@ export function TeamChat({
         <button aria-pressed={!requestsOnly} onClick={() => navigate('chat')}>
           {ko ? '전체' : 'All'}
         </button>
-        <button aria-pressed={requestsOnly} onClick={() => navigate('human')}>
+        <button aria-pressed={requestsOnly} onClick={onRequests}>
           {requestsLabel}
           {waiting.length > 0 && <b>{waiting.length}</b>}
         </button>
@@ -132,12 +147,13 @@ export function TeamChat({
           {!failed && !rows.length && (
             <p>
               {ko
-                ? '아직 대화가 없어요. 아래에서 메시지를 보낼 팀원을 선택하세요.'
-                : 'Choose a teammate below to start the conversation.'}
+                ? '팀장에게 작업을 맡기거나 대화할 팀원을 선택하세요.'
+                : 'Ask the lead to start work or choose a teammate to message.'}
             </p>
           )}
           {rows.map((row) => {
             const request = row.request;
+            const work = links.get(row.id);
             if (request?.state === 'pending') return byTask.get(request.taskId)?.node;
             const sender = byId.get(row.from);
             const mine = row.from === 'human';
@@ -216,10 +232,22 @@ export function TeamChat({
                     </>
                   )}
                   {row.status && <small>{statuses[row.status]}</small>}
-                  {row.delivery && (
-                    <button className="studio-action" onClick={() => row.delivery && onOutput(row.delivery)}>
-                      {ko ? '결과물 열기' : 'Open outputs'} →
-                    </button>
+                  {(work || row.delivery) && (
+                    <div className="team-links">
+                      {work && (
+                        <button className="team-work" onClick={() => onWork(work)}>
+                          <LuListTodo /> {ko ? '작업 현황 보기' : 'View task status'} <LuArrowRight />
+                        </button>
+                      )}
+                      {row.delivery && (
+                        <button
+                          className="studio-action"
+                          onClick={() => row.delivery && onOutput(row.delivery)}
+                        >
+                          {ko ? '결과물 열기' : 'Open outputs'} <LuArrowRight />
+                        </button>
+                      )}
+                    </div>
                   )}
                 </section>
               </article>
@@ -245,7 +273,18 @@ export function TeamChat({
           ))}
         </div>
         {target ? (
-          <MessageQueueComposer key={target.id} agent={target} chat />
+          <MessageQueueComposer
+            key={target.id}
+            agent={target}
+            chat
+            prefill={target.isGod ? prefill : undefined}
+            onSubmitted={() => {
+              // Reading an old conversation stops auto-follow. Sending a new
+              // request should bring its delivery status back into view.
+              follow.current = true;
+              if (thread.current) thread.current.scrollTop = thread.current.scrollHeight;
+            }}
+          />
         ) : (
           <p>
             {!agents.length

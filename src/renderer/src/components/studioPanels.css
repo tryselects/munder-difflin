@@ -627,13 +627,6 @@
 .team-chat > footer > p {
   margin: 0 14px 14px;
 }
-.team-chat > footer > div:last-child {
-  border-top: 0 !important;
-}
-.team-chat > footer textarea.cth-input {
-  min-height: 68px !important;
-  height: 68px;
-}
 
 .studio-chat .cth-md-card p {
   font-size: inherit;
@@ -733,4 +726,186 @@
 .team-answer > strong {
   color: var(--cth-ink-500);
   font-size: 12px;
+}
+
+/* One composer for conversation and work. The tools popover escapes the
+   footer's scroll area without covering the active recipient in the draft. */
+.studio-chat .chat-composer {
+  padding: 0 12px 12px !important;
+  border-top: none !important;
+}
+.studio-chat-body .chat-composer {
+  padding-top: 8px !important;
+}
+.chat-input {
+  border-radius: 12px;
+  padding: 9px 10px;
+  background: var(--cth-paper-100);
+  border: 1px solid var(--cth-ink-300);
+}
+.chat-input:focus-within {
+  border-color: var(--office-green);
+}
+.studio-chat .chat-input textarea.cth-input {
+  box-shadow: none !important;
+  padding: 2px 3px !important;
+  min-height: 46px !important;
+  height: 46px;
+  max-height: min(24vh, 230px) !important;
+  field-sizing: content;
+  resize: none !important;
+}
+@supports (field-sizing: content) {
+  .studio-chat .chat-input textarea.cth-input {
+    height: auto;
+  }
+}
+.chat-controls,
+.chat-tool-title,
+.team-links,
+.chat-draft-options {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.team-links,
+.chat-draft-options {
+  flex-wrap: wrap;
+}
+.team-links {
+  margin-top: 8px;
+}
+.studio-chat .chat-controls > button:not([data-cth-button]),
+.studio-chat .chat-tool-title button:not([data-cth-button]) {
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  color: var(--cth-ink-700);
+  border-radius: 8px;
+  font-size: 18px;
+}
+.studio-chat .chat-controls > button.chat-add:not([data-cth-button]) {
+  background: var(--cth-cream-200);
+}
+.studio-chat .chat-controls button.chat-add[aria-expanded='true'],
+.studio-chat .team-links .team-work:not([data-cth-button]),
+.studio-chat .chat-draft-options button:not([data-cth-button]) {
+  background: var(--office-tint);
+  color: var(--office-green);
+}
+.studio-chat .chat-draft-options button:not([data-cth-button]) {
+  max-width: 100%;
+  font-size: 12px;
+  padding: 4px 7px;
+  overflow-wrap: anywhere;
+}
+.studio-chat .chat-controls > button.chat-send:not([data-cth-button]) {
+  margin-inline-start: auto;
+  color: var(--cth-cream-100);
+  background: var(--office-green);
+}
+.studio-chat .chat-controls > button.chat-send:disabled {
+  background: var(--cth-cream-300);
+  color: var(--cth-ink-500);
+  cursor: default;
+}
+.chat-tools {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  width: min(306px, 100vw - 16px);
+  margin: 0;
+  padding: 6px;
+  border: 1px solid var(--cth-ink-100);
+  border-radius: 12px;
+  box-shadow: 0 6px 30px #081e1924, 0 1px 5px #081e1912;
+  background: var(--cth-paper-100);
+  color: var(--cth-ink-900);
+  font: 13px/1.5 var(--cth-font-ui);
+}
+.studio-chat .chat-tools > div > button:not([data-cth-button]),
+.chat-tools label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 9px;
+  min-height: 36px;
+  box-sizing: border-box;
+  width: 100%;
+  font-weight: 530;
+  cursor: pointer;
+  border-radius: 6px;
+}
+.chat-tools svg {
+  flex: none;
+  font-size: 16px;
+  color: var(--cth-ink-700);
+}
+.chat-tools hr {
+  border: 0;
+  border-top: 1px solid var(--cth-ink-100);
+  margin: 5px 7px;
+}
+.chat-tools .chat-end {
+  margin-inline-start: auto;
+}
+.studio-chat .chat-tools select.chat-end {
+  max-width: 54%;
+  min-width: 0;
+  padding: 4px 5px;
+  text-overflow: ellipsis;
+  color: var(--office-green);
+  background: var(--cth-cream-200);
+}
+.chat-tools input[type='checkbox'] {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--office-green);
+  cursor: pointer;
+}
+.chat-tools .studio-research {
+  margin: 0;
+  background: none;
+  padding: 6px 10px 10px;
+  overflow-wrap: anywhere;
+}
+.chat-tools .studio-research p {
+  margin: 0 0 12px;
+  line-height: 1.6;
+  word-break: keep-all;
+}
+.chat-tools .studio-research form {
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+.chat-tools .studio-research form input {
+  border-color: var(--cth-ink-300);
+}
+.chat-tools .studio-research form input:focus {
+  outline: 1px solid var(--office-green);
+}
+.chat-tools .studio-research form button {
+  justify-content: center;
+}
+.chat-tools .studio-research form + p {
+  margin: 8px 0 0;
+}
+@media (hover: hover) and (pointer: fine) {
+  .chat-tools label:hover {
+    background: var(--cth-cream-200);
+  }
+  .chat-controls > button:enabled:hover,
+  .team-links button:hover {
+    filter: brightness(0.94);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chat-controls button:enabled:active,
+  .team-links button:active {
+    transform: scale(0.97);
+  }
 }

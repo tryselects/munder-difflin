@@ -173,3 +173,132 @@ test('automatic answer notices are replaced by the recorded answer, ordinary cha
   assert.equal(events[0].id, normal.id);
   assert.equal(events[1].request.answer, 'Yes');
 });
+
+const { prepareChatMessage, workBrief, channelBrief } = require('./load-ts.cjs')(
+  'src/shared/officeOutputs.ts',
+);
+const { chatWorkLinks } = require('./load-ts.cjs')('src/shared/studioChat.ts');
+const services = {
+  teamRoutes: async () => ({ channel: '/skills/research', instructions: '\nUse assigned skills.' }),
+  outputFolder: async () => '/studio/outputs',
+};
+
+test('the lead receives a single annotated message, while chat shows just the user and attachment', async () => {
+  const input = '이 롱폼으로 쇼츠 3개 만들어줘\n\nAttached files:\n- /video/a.mp4 (a.mp4)';
+  const { body, conversation } = await prepareChatMessage(
+    input,
+    { lead: true, deliver: true, suggestion: 'Suggest Jay' },
+    services,
+  );
+  assert.match(conversation, /^conv-[\da-f-]+$/);
+  assert.ok(body.includes(workBrief(conversation)));
+  assert.match(body, /Suggest Jay/);
+  assert.match(body, /reference-short-editor-v0/);
+  assert.match(body, /Use assigned skills/);
+  assert.ok(body.endsWith(deliveryBrief('/studio/outputs')));
+  assert.equal(chatText(body), input);
+  assert.equal(body.split('[Studio reference]').length, 2);
+  const followup = await prepareChatMessage('진행 상황은?', { lead: true, deliver: false }, {});
+  assert.notEqual(followup.conversation, conversation);
+  assert.match(followup.body, /For questions or discussion, just reply/);
+  assert.equal(chatText(followup.body), '진행 상황은?');
+});
+
+test('recipient and command boundaries survive the unified composer', async () => {
+  const text = '쇼츠의 제목 수정해 줘';
+  const options = { lead: false, deliver: true, suggestion: 'should not leak' };
+  const direct = await prepareChatMessage(text, options, { outputFolder: services.outputFolder });
+  assert.equal(direct.body, text + deliveryBrief('/studio/outputs'));
+  assert.equal(direct.conversation, undefined);
+  const raw = await prepareChatMessage(text, { ...options, deliver: false }, {});
+  assert.equal(raw.body, text);
+  for (const cmd of ['/compact', '/clear', '/review shorts']) {
+    assert.deepEqual(await prepareChatMessage(cmd, { lead: true, deliver: true }, {}), { body: cmd });
+  }
+  const local = await prepareChatMessage(
+    '/Users/me/src.mp4 쇼츠로 만들어줘',
+    { lead: true, deliver: true },
+    services,
+  );
+  assert.ok(local.body.includes('[Studio reference]'));
+  assert.ok(local.body.includes('[Studio delivery]'));
+});
+
+test('a missing skill or output directory fails before the queue receives a partial request', async () => {
+  const opts = { lead: true, deliver: true };
+  await assert.rejects(
+    prepareChatMessage('make a short', opts, {
+      ...services,
+      teamRoutes: async () => {
+        throw Error('routes unavailable');
+      },
+    }),
+    /routes unavailable/,
+  );
+  await assert.rejects(
+    prepareChatMessage('make a short', opts, {
+      ...services,
+      outputFolder: async () => {
+        throw Error('bad directory');
+      },
+    }),
+    /output-folder/,
+  );
+});
+
+test('chat links only real ledger work to the corresponding request and delivery', async () => {
+  const { body, conversation } = await prepareChatMessage(
+    'edit this',
+    { lead: true, deliver: true },
+    services,
+  );
+  const entry = { id: 'new', text: body, ts: 6000, status: 'sent', conversation };
+  const timeline = () =>
+    teamTimeline(['god'], [request, assignment, returned, done], { god: [entry] }, new Map(), 0);
+  const rows = timeline();
+  assert.equal(chatWorkLinks(rows, []).size, 0);
+  const ledger = [
+    { ...task, id: 'SST-10', conversation },
+    { ...task, id: 'SST-11', description: 'conv-test · details' },
+    { ...task, id: 'SST-12', description: 'conv-test2 · details' },
+  ];
+  const links = chatWorkLinks(rows, ledger);
+  assert.equal(links.size, 3);
+  assert.equal(links.get(rows[0].id), 'conv-test');
+  assert.equal(links.get(rows[3].id), 'conv-test');
+  assert.equal(links.get(rows[4].id), conversation);
+  for (const status of ['failed', 'queued', 'dropped']) {
+    entry.status = status;
+    assert.equal(chatWorkLinks(timeline(), ledger).has(rows[4].id), false);
+  }
+});
+
+test('one exact handoff links legacy work, never a prefix, a guess or an ambiguous ticket', () => {
+  const ledger = [
+    { ...task, id: 'SST-1', description: 'my-work · demo' },
+    { ...task, id: 'SST-12', conversation: 'conv-else' },
+  ];
+  const row = { id: 'old', from: 'god', to: 'editor', subject: 'SST-1 | update', text: 'ok' };
+  const links = chatWorkLinks(
+    [
+      row,
+      { ...row, id: 'repeat' },
+      { ...row, id: 'unrelated', subject: 'SST-11' },
+      { ...row, id: 'two', subject: 'SST-1 and SST-12' },
+      { ...row, id: 'asked', from: 'human', subject: 'SST-12' },
+    ],
+    ledger,
+  );
+  assert.deepEqual([...links], [['old', 'my-work']]);
+});
+
+test('channel analysis is readable in chat and keeps the reference evidence contract', () => {
+  const url = 'https://www.youtube.com/@example/shorts';
+  const body = channelBrief(url, true, '/skills') + workBrief('conv-research');
+  const shown = chatText(body);
+  assert.ok(shown.endsWith(url));
+  assert.match(shown, /100편.*1~3편/);
+  assert.doesNotMatch(shown, /Studio |skills|conv-/);
+  assert.match(body, /Use ONLY metadata for the 100/);
+  assert.match(body, /reference-analysis.md and visual-detail.md/);
+});

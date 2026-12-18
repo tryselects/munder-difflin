@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { draftKey, readDraft, type DispatchDraft, type FeedbackDraft } from '../store/studioDrafts';
 
 export { feedbackScope, type DispatchDraft, type FeedbackDraft } from '../store/studioDrafts';
@@ -12,10 +12,12 @@ export function useStudioDraft<T extends DispatchDraft | FeedbackDraft>(scope: s
   // may serialize the same fields in a different order than this composer.
   const [snapshot, setSnapshot] = useState(() => JSON.stringify(saved));
   const [draft, setDraft] = useState<T>(() => ({ ...initial, ...saved }));
+  const current = useRef(draft);
   const [restored, setRestored] = useState(!!saved?.text);
   const [failed, setFailed] = useState(false);
   function write(next: T | null) {
-    setDraft(next ?? initial);
+    current.current = next ?? initial;
+    setDraft(current.current);
     setRestored(false);
     try {
       if (!key) throw Error('Missing office');
@@ -28,7 +30,8 @@ export function useStudioDraft<T extends DispatchDraft | FeedbackDraft>(scope: s
     }
   }
   function update(patch: Partial<T>) {
-    write({ ...draft, ...patch });
+    // A file picker or paste can resolve after more text was entered.
+    write({ ...current.current, ...patch });
   }
   // A late reply to an earlier send must not delete a newer draft.
   function clearIfUnchanged() {

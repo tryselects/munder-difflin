@@ -1207,7 +1207,7 @@
     "statusNotSetUp": "KURULMADI",
     "recommended": "önerilen",
     "docs": "belgeler →",
-    "askDesc": "{{godName}}, eksik {{count}} önerilen aracı sizin için kurabilir. Bu, gönderim kutusunu doldurur; siz Gönder'e basana kadar hiçbir şey çalışmaz.",
+    "askDesc": "Eksik araçların ({{count}}) kurulumu için {{godName}} adlı ekip üyesine yönelik bir sohbet taslağı hazırlanır. Kurulum ancak mesajı gönderdiğinizde başlar.",
     "allReady": "Önerilen her şey yüklü. Yukarıdaki motorlar isteğe bağlıdır; yalnızca kullandıklarınızı kurun.",
     "askMichael": "her şeyi {{godName}} kursun",
     "sections": {
@@ -1787,7 +1787,7 @@
   },
   "kanban": {
     "count": "{{count}} görev",
-    "newWorkHint": "yeni iş mi var? {{godName}} adlı orkestratöre iletin (izleme sekmesi)",
+    "newWorkHint": "Yeni görevleri sohbette {{godName}} adlı ekip üyesine verin.",
     "colTodo": "YAPILACAK",
     "colDoing": "YAPILIYOR",
     "colBlocked": "ENGELLİ",

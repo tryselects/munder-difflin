@@ -1207,7 +1207,7 @@
     "statusNotSetUp": "NOT SET UP",
     "recommended": "recommended",
     "docs": "docs →",
-    "askDesc": "{{godName}} can install the {{count}} missing recommended tool for you. This fills in his dispatch box — nothing runs until you press dispatch.",
+    "askDesc": "Review the draft in Chat to ask {{godName}} to install the missing tools ({{count}}). Setup starts only after you send it.",
     "allReady": "Everything recommended is installed. Individual engines above are optional — set up only the ones you use.",
     "askMichael": "ask {{godName}} to set up everything",
     "sections": {
@@ -1787,7 +1787,7 @@
   },
   "kanban": {
     "count": "{{count}} tasks",
-    "newWorkHint": "new work? dispatch it to {{godName}} (monitor tab)",
+    "newWorkHint": "Send new work to {{godName}} in Chat.",
     "colTodo": "TODO",
     "colDoing": "DOING",
     "colBlocked": "BLOCKED",

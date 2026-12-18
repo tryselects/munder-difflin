@@ -5,6 +5,7 @@ export interface DispatchDraft {
   text: string;
   to: string;
   deliver: boolean;
+  attachments?: { name: string; path: string }[];
 }
 export interface FeedbackDraft {
   text: string;
@@ -26,6 +27,15 @@ export function readDraft<T>(key: string | null): T | null {
   try {
     const value = JSON.parse(localStorage.getItem(key) || 'null');
     if (!value || typeof value.text !== 'string' || typeof value.to !== 'string') return null;
+    if (
+      value.attachments &&
+      (!Array.isArray(value.attachments) ||
+        value.attachments.some(
+          (file: { path?: string; name?: string }) =>
+            typeof file?.path !== 'string' || typeof file.name !== 'string',
+        ))
+    )
+      return null;
     if (
       value.pin &&
       (!Number.isFinite(value.pin.at) ||

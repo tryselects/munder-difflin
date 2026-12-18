@@ -9,7 +9,7 @@ import type { HiveTask } from './TasksKanban';
 import { useStudioGroups, useOutputTitles } from './useStudioGroups';
 import { chatName } from './chatNames';
 
-export type OpenTaskFile = (job: string, project: string, id: string) => void;
+export type OpenTaskFile = (project: string, id: string) => void;
 
 function FilmDuration({ id, ko }: { id: string; ko: boolean }) {
   const [seconds, setSeconds] = useState(0);
@@ -119,7 +119,7 @@ export function StudioTaskSummary({
                 {final && (ko ? ' · 납품본' : ' · Final')}
               </small>
             </div>
-            <button className="studio-action" onClick={() => open(job.id, group.key, file.id)}>
+            <button className="studio-action" onClick={() => open(group.key, file.id)}>
               {video ? (ko ? '영상 보기' : 'View video') : ko ? '파일 열기' : 'Open file'}
             </button>
           </div>

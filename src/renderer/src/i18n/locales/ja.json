@@ -1207,7 +1207,7 @@
     "statusNotSetUp": "未設定",
     "recommended": "推奨",
     "docs": "ドキュメント →",
-    "askDesc": "不足している推奨ツール {{count}} 件を {{godName}} がインストールできます。割り当て欄に内容が入るだけで、「割り当て」を押すまで何も実行されません。",
+    "askDesc": "不足している推奨ツール {{count}} 件のインストール依頼をチャットに下書きします。{{godName}} に送信するとセットアップが始まります。",
     "allReady": "推奨ツールはすべてインストール済みです。上の各エンジンは任意なので、使うものだけ設定してください。",
     "askMichael": "{{godName}} にすべてのセットアップを頼む",
     "sections": {
@@ -1787,7 +1787,7 @@
   },
   "kanban": {
     "count": "{{count}} 件のタスク",
-    "newWorkHint": "新しい作業は {{godName}} に割り当て（モニタータブ）",
+    "newWorkHint": "新しい作業はチャットで {{godName}} に依頼してください。",
     "colTodo": "未着手",
     "colDoing": "進行中",
     "colBlocked": "ブロック中",

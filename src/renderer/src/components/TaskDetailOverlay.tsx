@@ -59,7 +59,7 @@ export function TaskDetailOverlay({ onOutput }: { onOutput?: OpenTaskFile }) {
 
   const assign = () => {
     const desc = task.description?.trim() ? task.description.trim() : '(no description)';
-    useStore.getState().openTaskDispatch(`Task: ${task.title}\nContext: ${desc}\n`, task.id);
+    useStore.getState().openLeadChat(`Task: ${task.title}\nContext: ${desc}\n`, task.id);
   };
 
   return (

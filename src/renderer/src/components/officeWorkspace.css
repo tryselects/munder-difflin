@@ -860,7 +860,7 @@
   margin: 24px auto;
 }
 .office-archive [role='alert'],
-.task-dispatch [role='alert'] {
+.studio-chat [role='alert'] {
   color: var(--cth-coral);
   overflow-wrap: anywhere;
 }

@@ -1207,7 +1207,7 @@
     "statusNotSetUp": "未设置",
     "recommended": "推荐",
     "docs": "文档 →",
-    "askDesc": "{{godName}} 可以为你安装 {{count}} 个缺失的推荐工具。这会填好他的派发框——在你按下派发前不会运行任何东西。",
+    "askDesc": "聊天中会生成一条草稿，请 {{godName}} 安装缺少的 {{count}} 个推荐工具。发送后才会开始安装。",
     "allReady": "所有推荐项都已安装。上面的单个引擎都是可选的——只设置你实际使用的即可。",
     "askMichael": "让 {{godName}} 设置一切",
     "sections": {
@@ -1787,7 +1787,7 @@
   },
   "kanban": {
     "count": "{{count}} 项任务",
-    "newWorkHint": "有新工作？派发给 {{godName}}（监控标签页）",
+    "newWorkHint": "在聊天中把新任务交给 {{godName}}。",
     "colTodo": "待办",
     "colDoing": "进行中",
     "colBlocked": "已阻塞",

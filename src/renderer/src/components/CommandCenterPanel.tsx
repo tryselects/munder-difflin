@@ -551,7 +551,7 @@ function FloorTab() {
 
   const assignIssue = (issue: GHIssue) => {
     const body = (issue.body ?? '').slice(0, 200);
-    useStore.getState().openTaskDispatch(`GitHub Issue #${issue.number}: ${issue.title}\n\n${body}\n\nURL: ${issue.url}`, issue.url);
+    useStore.getState().openLeadChat(`GitHub Issue #${issue.number}: ${issue.title}\n\n${body}\n\nURL: ${issue.url}`, issue.url);
   };
 
   // Fleet totals across the roster (for the AGENTS summary band).

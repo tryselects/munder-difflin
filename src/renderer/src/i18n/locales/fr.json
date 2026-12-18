@@ -1207,7 +1207,7 @@
     "statusNotSetUp": "NON CONFIGURÉ",
     "recommended": "recommandé",
     "docs": "doc →",
-    "askDesc": "{{godName}} peut installer pour vous {{count}} outil recommandé manquant. Cela remplit sa zone d'envoi : rien ne s'exécute tant que vous ne l'avez pas envoyé.",
+    "askDesc": "Un brouillon dans le chat permet de demander à {{godName}} d’installer les outils manquants ({{count}}). L’installation commence après l’envoi.",
     "allReady": "Tout ce qui est recommandé est installé. Les moteurs ci-dessus sont facultatifs : configurez uniquement ceux que vous utilisez.",
     "askMichael": "demander à {{godName}} de tout configurer",
     "sections": {
@@ -1787,7 +1787,7 @@
   },
   "kanban": {
     "count": "{{count}} tâches",
-    "newWorkHint": "du nouveau travail ? confiez-le à {{godName}} (onglet monitor)",
+    "newWorkHint": "Confiez les nouvelles tâches à {{godName}} dans le chat.",
     "colTodo": "À FAIRE",
     "colDoing": "EN COURS",
     "colBlocked": "BLOQUÉ",

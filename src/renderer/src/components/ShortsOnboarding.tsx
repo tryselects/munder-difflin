@@ -555,8 +555,8 @@ export function ShortsOnboarding({ onAdvanced }: { onAdvanced: () => void }) {
                   </label>
                   <small>
                     {l(
-                      '작업 → 업무 지시에서 초안을 확인한 후 직접 보내세요.',
-                      'Review and send your draft in Tasks → Dispatch.',
+                      '채팅에서 초안을 확인한 후 팀장에게 보내세요.',
+                      'Review your draft in Chat and send it to the team lead.',
                     )}
                   </small>
                 </>

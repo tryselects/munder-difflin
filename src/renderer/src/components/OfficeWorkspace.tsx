@@ -97,7 +97,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
     )
       return;
     sessionStorage.removeItem('studio.firstDispatch');
-    useStore.getState().openTaskDispatch();
+    useStore.getState().openLeadChat();
   }, [ready, leader?.id, leader?.sleeping, config.harnessHome]);
   const fullscreen = useStore((s) => s.fullscreenAgentId);
   const details = useStore((s) => s.agentPaneOpen);
@@ -109,7 +109,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
   const [workingOnly, setWorkingOnly] = useState(false);
   const [delivery, setDelivery] = useState<StudioMail>();
   const [focusedJob, focusJob] = useState<string>();
-  const [taskFile, setTaskFile] = useState<{ project: string; id: string }>();
+  const [outputFile, setOutputFile] = useState<{ project: string; id: string }>();
   const [reviewing, review] = useState(false);
   const [browserKey, resetBrowser] = useState(0);
   const [widths, setWidths] = useState<Record<string, number>>({});
@@ -122,21 +122,27 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
     (d) => developer || !['floor', 'graph', 'trigger-history', 'workers', 'terminal'].includes(d.key),
   ).filter((d) => d.key !== 'trigger-history' || history);
   const current = visible.find((d) => d.key === request?.tab);
-  const teamChat = !developer && (request?.tab === 'chat' || request?.tab === 'human');
+  const teamChat = request?.tab === 'chat' || (!developer && request?.tab === 'human');
   const page =
     !teamChat && leader && agent?.isGod
       ? request?.tab === 'outputs'
         ? 'outputs'
         : (current?.key ?? (developer && details ? 'terminal' : undefined))
       : undefined;
-  const openOutput = (m: StudioMail) => {
+  // Always clear the other kind of deep link. A regular visit to Outputs
+  // starts in the gallery, a task link opens only its exact file.
+  const openOutput = (m?: StudioMail, file?: { project: string; id: string }) => {
+    setOutputFile(file);
     setDelivery(m);
     resetBrowser((k) => k + 1);
     navigate('outputs');
   };
   const requestsLabel = label('Requests', '받은 요청');
-  const searchRequests = !!query.trim() && matches(requestsLabel);
-  const openRequests = () => useStore.getState().requestCommandCenterTab('human');
+  const searchRequests = !developer && !!query.trim() && matches(requestsLabel);
+  const openRequests = () => {
+    if (developer) navigate('human');
+    else useStore.getState().requestCommandCenterTab('human');
+  };
   const openTeamChat = () => useStore.getState().requestCommandCenterTab('chat');
   const employee = !teamChat && !page && details && agent && (!agent.isGod || !developer) ? agent : null;
 
@@ -177,7 +183,6 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
           setQuery('');
           if (key === 'tasks') {
             focusJob(undefined);
-            setTaskFile(undefined);
             resetBrowser((k) => k + 1);
           }
           navigate(key);
@@ -204,12 +209,9 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
     browsing ? Math.max(320, widths[layout] ?? Math.round(preferred)) : width,
     Math.max(320, room - 390),
   );
-  const gallery = () => {
-    setDelivery(undefined);
-    navigate('outputs');
-  };
+  const openFile = (project: string, id: string) => openOutput(undefined, { project, id });
+  const gallery = () => openOutput();
   const related = (id: string) => {
-    setTaskFile(undefined);
     focusJob(id);
     navigate('tasks');
   };
@@ -269,7 +271,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
             <LuHouse />
             <span>Office</span>
           </button>
-          {!developer && (matches(label('Chat', '채팅')) || searchRequests) && (
+          {(matches(label('Chat', '채팅')) || searchRequests) && (
             <button
               data-page="chat"
               title={label('Chat', '채팅')}
@@ -282,7 +284,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
             >
               <LuMessagesSquare />
               <span>{searchRequests ? requestsLabel : label('Chat', '채팅')}</span>
-              {waiting > 0 && <b aria-label={requestsLabel + ' ' + waiting}>{waiting}</b>}
+              {!developer && waiting > 0 && <b aria-label={requestsLabel + ' ' + waiting}>{waiting}</b>}
             </button>
           )}
           {(developer ? primary : (['tasks'] as CCTab[])).map(item)}
@@ -294,9 +296,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
               aria-current={page === 'outputs' ? 'page' : undefined}
               onClick={() => {
                 setQuery('');
-                setDelivery(undefined);
-                resetBrowser((k) => k + 1);
-                navigate('outputs');
+                gallery();
               }}
             >
               <LuClapperboard />
@@ -368,7 +368,8 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
                 delivery={page === 'outputs' ? delivery : undefined}
                 taskMode={page === 'tasks'}
                 focusedJob={focusedJob}
-                initialFile={page === 'tasks' ? taskFile : undefined}
+                initialFile={page === 'outputs' ? outputFile : undefined}
+                onOpenFile={openFile}
                 onReview={review}
                 onRelated={developer ? undefined : related}
                 onGallery={gallery}
@@ -380,7 +381,14 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
             )}
           </section>
         )}
-        {teamChat && <TeamChat onOutput={openOutput} requestsOnly={request?.tab === 'human'} />}
+        {teamChat && (
+          <TeamChat
+            onOutput={openOutput}
+            onWork={related}
+            onRequests={openRequests}
+            requestsOnly={request?.tab === 'human'}
+          />
+        )}
         {employee && (
           <div className="office-detail">
             {developer ? (
@@ -434,7 +442,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
               <b>{busy}</b>
               {label('Working', '작업 중')}
             </button>
-            <button disabled={!leader} onClick={developer ? () => navigate('human') : openRequests}>
+            <button disabled={!leader} onClick={openRequests}>
               <b>{waiting}</b>
               {label('Ask me', '답변 대기')}
             </button>
@@ -442,19 +450,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
           <AgentStrip config={config} workingOnly={workingOnly} />
         </div>
         {!(developer && fullscreen) && (
-          <TaskDetailOverlay
-            onOutput={
-              developer
-                ? undefined
-                : (job, project, id) => {
-                    useStore.getState().closeTaskDetail();
-                    focusJob(job);
-                    setTaskFile({ project, id });
-                    resetBrowser((k) => k + 1);
-                    navigate('tasks');
-                  }
-            }
-          />
+          <TaskDetailOverlay onOutput={developer ? undefined : openFile} />
         )}
       </aside>
     </div>
