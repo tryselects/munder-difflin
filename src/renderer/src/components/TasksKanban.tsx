@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DispatchToggle, TaskDispatch } from './TaskDispatch';
 import { LuX } from 'react-icons/lu';
 import { Icon } from './Icon';
 import { PixelBadge } from './PixelBadge';
@@ -245,10 +246,9 @@ export function TasksKanban() {
         <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 9, color: 'var(--cth-ink-500)' }}>
           {t('kanban.count', { count: tasks.length })}
         </span>
-        <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--cth-ink-300)' }}>
-          {t('kanban.newWorkHint')}
-        </span>
+        <div style={{ marginInlineStart: 'auto' }}><DispatchToggle /></div>
       </div>
+      <TaskDispatch />
 
       {/* Columns */}
       <div className="office-board" style={{

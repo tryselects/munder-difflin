@@ -1,3 +1,4 @@
+import { DispatchToggle, TaskDispatch } from './TaskDispatch';
 import { useOutputTitles } from './useStudioGroups';
 import { ownerName, passed } from './OutputVersions';
 import type { ReviewState } from '@shared/studioReview';
@@ -112,7 +113,6 @@ type Props = {
   open: (group: OutputGroup, id: string) => void;
   reveal: () => void;
   showGallery: () => void;
-  onDispatch: () => void;
 };
 export function OutputBrowser({
   ko,
@@ -125,9 +125,10 @@ export function OutputBrowser({
   open,
   reveal,
   showGallery,
-  onDispatch,
 }: Props) {
   const titles = useOutputTitles(groups);
+  const dispatching = useStore((s) => !!s.ccTabRequest?.dispatch);
+  const openTaskDispatch = useStore((s) => s.openTaskDispatch);
   const [layout, setLayout] = useState<'grid' | 'list'>('grid');
   const [filter, setFilter] = useState<(typeof types)[number]>('all');
   const [expanded, setExpanded] = useState<string>();
@@ -214,11 +215,11 @@ export function OutputBrowser({
         <span className="ob-space" />
         {tasks ? (
           <>
-            <button onClick={onDispatch}>{ko ? '업무 지시' : 'Dispatch'}</button>
             <button onClick={showGallery}>
               {ko ? '전체 결과물' : 'Outputs'}
               <LuArrowUpRight />
             </button>
+            <DispatchToggle />
           </>
         ) : (
           <>
@@ -234,6 +235,7 @@ export function OutputBrowser({
           </>
         )}
       </header>
+      {tasks && <TaskDispatch />}
       {!tasks && (
         <div className="ob-filters">
           {types.map((t, i) => (
@@ -315,7 +317,7 @@ export function OutputBrowser({
             <div className="ob-files">{rest.map(tile)}</div>
           </>
         )}
-        {!(tasks ? orders.length : items.length) && (
+        {!dispatching && !(tasks ? orders.length : items.length) && (
           <div className="studio-empty">
             <LuClapperboard />
             {tasks
@@ -331,7 +333,7 @@ export function OutputBrowser({
                   : 'No matching files.'}
             <button
               className="studio-action"
-              onClick={filter === 'final' ? () => setFilter('video') : onDispatch}
+              onClick={filter === 'final' ? () => setFilter('video') : () => openTaskDispatch()}
             >
               {filter === 'final' ? (ko ? '영상 보기' : 'Videos') : ko ? '업무 지시' : 'Dispatch'}
             </button>

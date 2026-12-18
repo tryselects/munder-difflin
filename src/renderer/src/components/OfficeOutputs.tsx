@@ -36,7 +36,6 @@ type Props = {
   delivery?: StudioMail;
   agents: Agent[];
   leader: Agent;
-  onDispatch: () => void;
   taskMode: boolean;
   focusedJob?: string;
   initialFile?: { project: string; id: string };
@@ -497,7 +496,6 @@ function Review({
 export function OfficeOutputs({
   agents,
   leader,
-  onDispatch,
   delivery,
   taskMode,
   focusedJob,
@@ -511,10 +509,15 @@ export function OfficeOutputs({
   const [error, setError] = useState(false);
   const { tasks } = useTaskLedger(5000);
   const [fromMessage, setFromMessage] = useState(delivery);
+  const dispatch = useStore((s) => s.ccTabRequest?.dispatch);
   const [folderError, setFolderError] = useState(false);
   const [selected, setSelected] = useState<{ project: string; id?: string; reference?: string } | undefined>(
-    initialFile,
+    dispatch ? undefined : initialFile,
   );
+  // A task can be reassigned from the office while a file preview is open.
+  useEffect(() => {
+    if (dispatch) setSelected(undefined);
+  }, [dispatch]);
   const reference = selected?.reference;
   const [names, setNames] = useState<Record<string, string>>({});
   const { projects, artists } = useStudioGroups(result);
@@ -707,7 +710,6 @@ export function OfficeOutputs({
           review={review}
           focused={focusedJob}
           open={(g, id) => setSelected({ project: g.key, id })}
-          onDispatch={onDispatch}
           showGallery={onGallery}
           reveal={() =>
             void window.cth.revealOutput().then(

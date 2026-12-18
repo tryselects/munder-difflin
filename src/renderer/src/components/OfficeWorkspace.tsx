@@ -17,6 +17,7 @@ import {
   LuSettings2,
   LuSquareTerminal,
   LuUsers,
+  LuUserPlus,
   LuX,
   LuZap,
   LuCode,
@@ -28,7 +29,7 @@ import type { HarnessConfig } from '@/store/config';
 import { waitsOnHuman } from './TasksKanban';
 import { studioLabel, ActivityTab, CommandCenterPanel, TABS, type CCTab } from './CommandCenterPanel';
 import { AgentDetailPanel } from './AgentDetailPanel';
-import { AgentStrip } from './AgentStrip';
+import { AgentStrip, workingTeammate } from './AgentStrip';
 import { TaskDetailOverlay } from './TaskDetailOverlay';
 import { SidebarSplitter } from './SidebarSplitter';
 import type { StudioMail } from '@shared/studioChat';
@@ -54,7 +55,7 @@ const icons = {
   workers: LuUsers,
   terminal: LuSquareTerminal,
 };
-const primary: CCTab[] = ['floor', 'tasks', 'human', 'activity'];
+const primary: CCTab[] = ['tasks', 'human', 'activity'];
 const tools: CCTab[] = ['memory', 'skills', 'triggers', 'graph', 'trigger-history', 'workers', 'terminal'];
 
 function home() {
@@ -96,7 +97,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
     )
       return;
     sessionStorage.removeItem('studio.firstDispatch');
-    navigate('floor');
+    useStore.getState().openTaskDispatch();
   }, [ready, leader?.id, leader?.sleeping, config.harnessHome]);
   const fullscreen = useStore((s) => s.fullscreenAgentId);
   const details = useStore((s) => s.agentPaneOpen);
@@ -104,9 +105,8 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
   const history = useStore(triggerHistoryVisible);
   const { tasks } = useTaskLedger(5000);
   const waiting = tasks?.filter(waitsOnHuman).length ?? 0;
-  const busy = agents.filter(
-    (a) => !a.exit && !a.sleeping && ['working', 'thinking', 'compacting'].includes(a.status),
-  ).length;
+  const busy = agents.filter(workingTeammate).length;
+  const [workingOnly, setWorkingOnly] = useState(false);
   const [delivery, setDelivery] = useState<StudioMail>();
   const [focusedJob, focusJob] = useState<string>();
   const [taskFile, setTaskFile] = useState<{ project: string; id: string }>();
@@ -119,7 +119,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
   const matches = (s: string) => s.toLowerCase().includes(query.trim().toLowerCase());
   const developer = useStore((s) => s.developerMode);
   const visible = TABS.filter(
-    (d) => developer || !['graph', 'trigger-history', 'workers', 'terminal'].includes(d.key),
+    (d) => developer || !['floor', 'graph', 'trigger-history', 'workers', 'terminal'].includes(d.key),
   ).filter((d) => d.key !== 'trigger-history' || history);
   const current = visible.find((d) => d.key === request?.tab);
   const teamChat = !developer && (request?.tab === 'chat' || request?.tab === 'human');
@@ -262,6 +262,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
             aria-current={!page && !teamChat ? 'page' : undefined}
             onClick={() => {
               setQuery('');
+              setWorkingOnly(false);
               home();
             }}
           >
@@ -302,7 +303,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
               <span>{label('Outputs', '결과물')}</span>
             </button>
           )}
-          {!developer && [item('activity'), item('floor')]}
+          {!developer && item('activity')}
           {query &&
             agents
               .filter((a) => matches(a.name))
@@ -339,9 +340,6 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
             <LuHouse />
             <strong>Office</strong>
             {leader && ready && !leader.exit && <span>Live</span>}
-            <button disabled={!leader} onClick={() => navigate('floor')}>
-              {label('Dispatch', '업무 지시')} <LuChevronRight />
-            </button>
           </div>
           {children}
           <section className="office-recent">
@@ -376,7 +374,6 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
                 onGallery={gallery}
                 agents={agents}
                 leader={leader}
-                onDispatch={() => navigate('floor')}
               />
             ) : (
               <CommandCenterPanel agent={leader} workspaceTab={page} />
@@ -395,7 +392,13 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
                 <AgentDetailPanel key={employee.id} agent={employee} />
               </>
             ) : (
-              <StudioChat key={employee.id} agent={employee} onBack={openTeamChat} onOutput={openOutput} />
+              <StudioChat
+                key={employee.id}
+                agent={employee}
+                initialTab={request?.tab === 'profile' ? 'profile' : 'chat'}
+                onBack={openTeamChat}
+                onOutput={openOutput}
+              />
             )}
           </div>
         )}
@@ -408,20 +411,26 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
         <div className="office-roster" hidden={teamChat || !!employee || !!page}>
           <div className="office-caption">
             <strong>{teamMonitor}</strong>
-            <button
-              disabled={!leader}
-              title={t('commandCenter.tabs.floor')}
-              onClick={() => navigate('floor')}
-            >
-              <LuSettings2 />
+            {developer && (
+              <button
+                disabled={!leader}
+                title={t('commandCenter.tabs.floor')}
+                aria-label={t('commandCenter.tabs.floor')}
+                onClick={() => navigate('floor')}
+              >
+                <LuSettings2 />
+              </button>
+            )}
+            <button className="office-hire" onClick={() => useStore.getState().setAddAgentOpen(true)}>
+              <LuUserPlus /> {developer ? t('agentStrip.addAgent') : label('Add teammate', '팀원 추가')}
             </button>
           </div>
           <div className="office-summary">
-            <div>
+            <button aria-pressed={!workingOnly} onClick={() => setWorkingOnly(false)}>
               <b>{agents.length}</b>
               {label('Team', '전체 팀원')}
-            </div>
-            <button disabled={!leader} onClick={() => navigate('floor')}>
+            </button>
+            <button aria-pressed={workingOnly} onClick={() => setWorkingOnly(!workingOnly)}>
               <b>{busy}</b>
               {label('Working', '작업 중')}
             </button>
@@ -430,7 +439,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
               {label('Ask me', '답변 대기')}
             </button>
           </div>
-          <AgentStrip config={config} />
+          <AgentStrip config={config} workingOnly={workingOnly} />
         </div>
         {!(developer && fullscreen) && (
           <TaskDetailOverlay

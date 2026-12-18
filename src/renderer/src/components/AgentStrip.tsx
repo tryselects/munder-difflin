@@ -2,6 +2,8 @@ import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from 'react-i18next';
 import { AgentCard } from './AgentCard';
+import { ArchivedTeammates } from './ArchivedTeammates';
+import { LuEllipsis } from 'react-icons/lu';
 import { PixelButton } from './PixelButton';
 import { Icon } from './Icon';
 import { useStore, type Agent } from '@/store/store';
@@ -19,19 +21,24 @@ export interface AgentStripProps {
   /** Needed to rebuild a spawn command when a restorable agent predates the
    *  persisted `command` field. Optional so the strip renders without config. */
   config?: HarnessConfig | null;
+  workingOnly?: boolean;
 }
 
-export function AgentStrip({ config }: AgentStripProps) {
+export function workingTeammate(agent: Agent) {
+  return !agent.exit && !agent.sleeping && ['working', 'thinking', 'compacting'].includes(agent.status);
+}
+
+export function AgentStrip({ config, workingOnly = false }: AgentStripProps) {
   const { t, i18n } = useTranslation();
-  const developer = useStore(s => s.developerMode);
+  const developer = useStore((s) => s.developerMode);
   // IDS ONLY (0.5.3, Pam's audit). The strip orders the cards; each card reads
-  // its own agent (StripEntry, below). The roster's ids change when an agent
-  // is added, removed or reordered, and for nothing else, so the pty parser's
-  // per chunk writes never render the strip.
-  const ids = useStore(useShallow((s) => s.agents.map((a) => a.id)));
+  // its own agent (StripEntry, below). Only changes to the visible list of
+  // ids should render the strip, not every chunk from a terminal.
+  const ids = useStore(useShallow((s) =>
+    (workingOnly ? s.agents.filter(workingTeammate) : s.agents).map((a) => a.id)
+  ));
   const restorableAgents = useStore(s => s.restorableAgents);
   const selectedId = useStore(s => s.selectedId);
-  const setAddAgentOpen = useStore(s => s.setAddAgentOpen);
   const reorderAgents = useStore(s => s.reorderAgents);
   // Shared with the fullscreen roster so both show one restore in progress.
   const { restoring, autoRestoring, restoreTeam } = useRestoreTeam(config);
@@ -81,12 +88,16 @@ export function AgentStrip({ config }: AgentStripProps) {
   const onDragEnd = useCallback(() => { setDragId(null); setOverId(null); }, []);
   const openNoteEditor = useCallback((id: string) => setNoteEditId(id), []);
   const closeNoteEditor = useCallback(() => setNoteEditId(null), []);
-  // The right click menu (0.5.3, F25): Open and Message select the card as a
-  // click does; Rename is a request the card's name editor answers.
+  // The monitor's management menu opens the profile directly. Clicking
+  // the card or choosing Message still opens the conversation.
   const select = useStore(s => s.select);
   const [renameReq, setRenameReq] = useState<{ id: string; n: number }>({ id: '', n: 0 });
   const menu = useAgentMenu({
-    onOpen: select,
+    openLabel: developer ? undefined : i18n.language.startsWith('ko') ? '프로필' : 'Profile',
+    onOpen: (id) => {
+      select(id);
+      if (!developer) useStore.getState().requestCommandCenterTab('profile');
+    },
     onMessage: (id) => { select(id); requestComposerFocus(id); },
     onRename: (id) => setRenameReq((r) => ({ id, n: r.n + 1 })),
     onEditNote: openNoteEditor
@@ -135,16 +146,12 @@ export function AgentStrip({ config }: AgentStripProps) {
         />
       ))}
       {menu.element}
-      <PixelButton
-        variant="secondary"
-        size="lg"
-        style={{ alignSelf: 'center', flexShrink: 0 }}
-        onClick={() => setAddAgentOpen(true)}
-      >
-        <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', whiteSpace: 'nowrap' }}>
-          <Icon name="plus" /> {developer ? t('agentStrip.addAgent') : i18n.language.startsWith('ko') ? '팀원 추가' : 'Add teammate'}
-        </span>
-      </PixelButton>
+      {workingOnly && !ids.length && (
+        <p className="office-no-work" role="status">
+          {i18n.language.startsWith('ko') ? '지금 작업 중인 팀원이 없어요.' : 'No teammates are working right now.'}
+        </p>
+      )}
+      {!workingOnly && <ArchivedTeammates />}
       {/* ONE restore control, pinned to the strip's right edge. Busy (manual OR
           boot auto-restore) collapses to a single disabled "restoring your
           team…"; otherwise the button opens an upward dropdown listing last
@@ -280,7 +287,7 @@ const StripEntry = memo(function StripEntry({
   onDragStart, onDragOverEntry, onDragLeaveEntry, onDropOn, onDragEnd, openNoteEditor, closeNoteEditor,
   onContextMenu, renameRequest, ticket
 }: StripEntryProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const rtl = useRtl();
   const agent = useAgent(id);
   const select = useStore(s => s.select);
@@ -357,6 +364,14 @@ const StripEntry = memo(function StripEntry({
         onContextMenu={(e) => onContextMenu(e, id)}
         editRequest={renameRequest}
       />
+      <button
+        className="office-member-menu"
+        aria-label={agent.name + (i18n.language.startsWith('ko') ? ' 관리' : ' actions')}
+        aria-haspopup="menu"
+        onClick={(e) => onContextMenu(e, id)}
+      >
+        <LuEllipsis />
+      </button>
       {/* The note itself lives INSIDE the card (its own row above the gauge).
           This is the transient EDITOR: a fixed popover ABOVE the card —
           the compact card has no room for an inline box, and the strip

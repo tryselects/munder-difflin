@@ -35,13 +35,10 @@ export function ResearchRequest({ ko, leader }: { ko: boolean; leader: string })
     }
   }
   return (
-    <details className="studio-research">
-      <summary>
-        {ko ? '채널 분석' : 'Channel research'} <small>YouTube Shorts</small>
-      </summary>
+    <div className="studio-research">
       <p>
         {ko
-          ? '최신 100편의 제목·조회수·게시일·길이를 비교해요. PD가 고른 인기작 1~3편만 정밀 분석하고 결과물에 저장해요.'
+          ? '유튜브 최신 쇼츠 100편의 제목·조회수·게시일·길이를 비교해요. PD가 고른 인기작 1~3편만 정밀 분석하고 결과물에 저장해요.'
           : 'Compare metadata for 100 recent Shorts. Analyze only 1–3 top picks from the PD. See Outputs for evidence.'}
       </p>
       <form
@@ -66,7 +63,7 @@ export function ResearchRequest({ ko, leader }: { ko: boolean; leader: string })
       </form>
       {value && !url && <p>{ko ? '유튜브 채널 주소를 입력하세요.' : 'Enter a YouTube channel URL.'}</p>}
       {status && <p role="status">{status}</p>}
-    </details>
+    </div>
   );
 }
 

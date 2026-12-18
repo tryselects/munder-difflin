@@ -58,15 +58,8 @@ export function TaskDetailOverlay({ onOutput }: { onOutput?: OpenTaskFile }) {
   };
 
   const assign = () => {
-    // Route through the Command Center's dispatch box (which mails the god —
-    // the human never writes into a worker's inbox directly).
-    const st = useStore.getState();
-    const god = st.agents.find((a) => a.isGod);
-    if (god) st.select(god.id);
     const desc = task.description?.trim() ? task.description.trim() : '(no description)';
-    st.requestDispatchSeed(`Task: ${task.title}\nContext: ${desc}\n`, task.id);
-    st.requestCommandCenterTab('floor');
-    closeTaskDetail();
+    useStore.getState().openTaskDispatch(`Task: ${task.title}\nContext: ${desc}\n`, task.id);
   };
 
   return (

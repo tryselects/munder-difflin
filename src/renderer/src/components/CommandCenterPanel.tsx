@@ -1,6 +1,3 @@
-import { ResearchRequest } from './ResearchRequest';
-import { useStudioDraft, type DispatchDraft } from './useStudioDraft';
-import { deliveryBrief, referenceBrief, usesReference } from '@shared/officeOutputs';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PixelPanel } from './PixelPanel';
@@ -24,7 +21,6 @@ import { COMMAND_GROUPS } from '@shared/claudeCommands';
 import { roleForHiveSpawn } from '@shared/agentRole';
 import { useStore, triggerHistoryVisible, type Agent } from '@/store/store';
 import { usePtyParser } from '@/hooks/usePtyParser';
-import { useReopenAgent } from '@/hooks/useReopenAgent';
 import { AGENT_PROVIDER_PRESETS, type AgentProvider, buildSpawnCommand, type HarnessConfig, decodeProviderModel, encodeProviderModel, inferAgentProvider, isClaudeProvider, modelProvidersForAgent, modelsForProvider, modelWord, providerPreset, tokenizeCommand } from '@/store/config';
 import { orchestratorEngineOptions } from '../../../shared/engineOptions';
 import { canReceiveInbox } from '@shared/agentProvider';
@@ -36,7 +32,7 @@ import { applyFloorDelivery } from './floorDelivery';
 
 /** Michael's control surface. Shown instead of the plain terminal/files panel
  *  when the god agent is selected: terminal + queue, the floor roster (with
- *  per-agent model + dispatch + assistant access), a memory view, and a live
+ *  per-agent model + assistant access), a memory view, and a live
  *  activity feed / board / usage meter. */
 
 // Both the AskMe (#human) tab and the Triggers tab live here. Triggers replaced
@@ -76,7 +72,6 @@ export const TABS: { key: CCTab; labelKey: string; icon: Parameters<typeof Icon>
  *  cols/rows and corrupt the display. */
 export function studioLabel(key: CCTab, language: string, fallback: string) {
   const ko = language.startsWith('ko');
-  if (key === 'floor') return ko ? '팀' : 'Team';
   if (key === 'human') return ko ? '받은 요청' : 'Inbox';
   if (key === 'triggers') return ko ? '자동화' : 'Automations';
   return fallback;
@@ -115,10 +110,6 @@ export function CommandCenterPanel({ agent, fullscreen = false, workspaceTab }: 
     if (key === 'trigger-history' && !triggerHistoryVisible(useStore.getState())) return;
     setTab(key);
   }, [ccTabRequest]);
-  // A task-detail "assign" pre-fills the Floor dispatch box and jumps to it.
-  // Seeded via the store one-shot (the detail overlay lives app-wide now);
-  // { seq } makes every assign distinct so identical text re-seeds.
-  const dispatchSeed = useStore((s) => s.dispatchSeedRequest);
   // Lifted so the memory-graph tab can jump to a specific agent's memory file.
   const [selectedMemoryAgent, setSelectedMemoryAgent] = useState<string | null>(null);
   const updateAgent = useStore((s) => s.updateAgent);
@@ -281,8 +272,8 @@ export function CommandCenterPanel({ agent, fullscreen = false, workspaceTab }: 
             <Centered>{t('commandCenter.noTerminal', { name: agent.name })}</Centered>
           )
         )}
-        {tab === 'floor' && <FloorTab key={dispatchSeed?.seq ?? 0} seed={dispatchSeed} />}
-        {tab === 'tasks' && <TasksKanban />}
+        {developer && tab === 'floor' && <FloorTab />}
+        {tab === 'tasks' && !isFullscreenedHere && <TasksKanban />}
         {tab === 'human' && <AskMeTab />}
         {tab === 'triggers' && <TriggersTab />}
         {tab === 'trigger-history' && <TriggerHistoryTab />}
@@ -303,22 +294,10 @@ export function CommandCenterPanel({ agent, fullscreen = false, workspaceTab }: 
   );
 }
 
-// ─── Floor tab — roster, model, dispatch, dirs, assistant ────────────────────
-
-function FloorTab({ seed }: { seed: { text: string; seq: number; scope?: string } | null }) {
-  const { t, i18n } = useTranslation();
-  const ko = i18n.language.startsWith('ko');
-  const developer = useStore(s => s.developerMode);
-  const draft = useStudioDraft<DispatchDraft>(seed ? 'dispatch:' + (seed.scope ?? 'setup') : 'dispatch',
-    { text: seed?.text ?? '', deliver: true, to: '' });
-  const { text: dispatchText, deliver, to: dispatchTo } = draft.draft;
-  const [dispatching, setDispatching] = useState(false);
-  const exitSeed = () => {
-    if (seed && useStore.getState().dispatchSeedRequest === seed) useStore.setState({ dispatchSeedRequest: null });
-  };
-  const rtl = useRtl();
+// Developer controls, reachable from the monitor or fullscreen terminal.
+function FloorTab() {
+  const { t } = useTranslation();
   const agents = useStore((s) => s.agents);
-  const godName = agents.find((a) => a.isGod)?.name ?? 'the orchestrator';
   const select = useStore((s) => s.select);
   const updateAgent = useStore((s) => s.updateAgent);
   const toolCounts = useStore((s) => s.toolCounts);
@@ -345,7 +324,6 @@ function FloorTab({ seed }: { seed: { text: string; seq: number; scope?: string 
   // new agent spawn on this, so the picker marks it — otherwise the only entry
   // reading "default" was the CLI's, which is a different thing entirely.
   const [defaultModel, setDefaultModel] = useState<string | undefined>(undefined);
-  const [dispatchMsg, setDispatchMsg] = useState<string | null>(null);
   // ── ISSUES section state ──
   const [issueRepo, setIssueRepo] = useState<string>('');
   const [issues, setIssues] = useState<GHIssue[]>([]);
@@ -550,57 +528,6 @@ function FloorTab({ seed }: { seed: { text: string; seq: number; scope?: string 
     }
   };
 
-  // ALL human dispatch flows through the god — never directly into a worker's
-  // inbox. Direct dispatch bypassed the orchestrator's whole job: no 4-part
-  // contract, no card in tasks.json, no board awareness — and the old
-  // 'broadcast' DEFAULT sent the same task to every worker at once. A worker
-  // picked in the dropdown is forwarded as a SUGGESTION the god may follow.
-  const dispatch = async () => {
-    if (dispatching || (dispatchTo && !agents.some((a) => a.id === dispatchTo))) return;
-    setDispatching(true);
-    try {
-      await sendDispatch();
-    } catch {
-      setDispatchMsg(ko ? '보내지 못했어요. 초안을 확인하고 다시 시도하세요.' : 'Could not send. Check the draft and retry.');
-    } finally { setDispatching(false); }
-  };
-  const sendDispatch = async () => {
-    let body = dispatchText.trim();
-    if (!body) return;
-    if (!developer && usesReference(body)) {
-      try {
-        const routes = await window.cth.teamRoutes();
-        body += referenceBrief(routes.channel) + routes.instructions;
-      } catch {
-        setDispatchMsg(ko ? '팀 스킬을 불러올 수 없어요.' : 'Could not load team skills.');
-        return;
-      }
-    }
-    if (!developer && deliver) {
-      const folder = await window.cth.outputFolder().catch(() => null);
-      if (!folder) {
-        setDispatchMsg(ko ? '결과물 폴더를 열 수 없어요.' : 'Cannot open the output folder.');
-        return;
-      }
-      body += deliveryBrief(folder);
-    }
-    const suggested = dispatchTo ? agents.find((a) => a.id === dispatchTo) : undefined;
-    const full = suggested
-      ? `${body}\n\n${t('commandCenter.dispatchSuggestion', { name: suggested.name, id: suggested.id })}`
-      : body;
-    const res = await window.cth.hiveSend(
-      { to: 'god', act: 'request', subject: t('commandCenter.taskFromHuman'), body: full },
-      'human'
-    );
-    if (res.ok) { draft.clearIfUnchanged(); exitSeed(); }
-    setDispatchMsg(res.ok
-      ? suggested
-        ? t('commandCenter.sentToWithSuggestion', { godName, name: suggested.name })
-        : t('commandCenter.sentToMichael', { godName })
-      : t('commandCenter.dispatchFailed', { error: res.error ?? '?' }));
-    setTimeout(() => setDispatchMsg(null), 4000);
-  };
-
   const fetchIssues = async () => {
     const repo = issueRepo || repos[0];
     if (!repo) { setIssuesError('No repo selected.'); return; }
@@ -624,7 +551,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number; scope?: string 
 
   const assignIssue = (issue: GHIssue) => {
     const body = (issue.body ?? '').slice(0, 200);
-    useStore.getState().requestDispatchSeed(`GitHub Issue #${issue.number}: ${issue.title}\n\n${body}\n\nURL: ${issue.url}`, issue.url);
+    useStore.getState().openTaskDispatch(`GitHub Issue #${issue.number}: ${issue.title}\n\n${body}\n\nURL: ${issue.url}`, issue.url);
   };
 
   // Fleet totals across the roster (for the AGENTS summary band).
@@ -662,51 +589,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number; scope?: string 
 
   return (
     <Scroll>
-      <Section title={t('commandCenter.dispatchViaMichael', { godName: godName.toUpperCase() })}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
-          <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 8, color: 'var(--cth-ink-500)', flexShrink: 0 }}>
-            {t('commandCenter.suggestedOwner')}
-          </span>
-          <Select value={dispatchTo} disabled={dispatching} onChange={(to) => draft.update({ to })}>
-            {dispatchTo && !agents.some((a) => a.id === dispatchTo) && <option value={dispatchTo} disabled>{ko ? '담당자를 다시 선택하세요' : 'Choose a new owner'}</option>}
-            <option value="">{t('commandCenter.michaelDecides', { godName })}</option>
-            {agents.filter((a) => !a.isGod).map((a) => (
-              <option key={a.id} value={a.id}>{a.name}</option>
-            ))}
-          </Select>
-        </div>
-        <textarea
-          dir={rtl ? 'auto' : undefined}
-          value={dispatchText}
-          disabled={dispatching}
-          onChange={(e) => draft.update({ text: e.target.value })}
-          className={developer ? undefined : 'studio-dispatch'}
-          rows={2}
-          placeholder={developer?t('commandCenter.dispatchPlaceholder', { godName }):ko?'예) 이번 인터뷰에서 30초 쇼츠 3편을 만들어 줘':'Create three 30-second clips from the interview'}
-          style={textareaStyle}
-        />
-        <div className="studio-draft-bar">
-          {draft.restored && <span>{ko ? '초안 복원됨' : 'Draft restored'}</span>}
-          {draft.failed && <span role="alert">{ko ? '초안을 저장하지 못했어요.' : 'Draft could not be saved.'}</span>}
-          {seed && <button disabled={dispatching} onClick={exitSeed}>{ko ? '일반 지시로 돌아가기' : 'General dispatch'}</button>}
-          {!!dispatchText && <button disabled={dispatching} onClick={() => { draft.clear(); exitSeed(); }}>{ko ? '초안 지우기' : 'Clear draft'}</button>}
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 6 }}>
-          {!developer && <label className="studio-deliver"><input type="checkbox" disabled={dispatching} checked={deliver} onChange={e=>draft.update({ deliver: e.target.checked })}/>{ko?'결과물 폴더에 저장 요청':'Request delivery to Outputs'}</label>}
-          <PixelButton variant="primary" size="sm" onClick={dispatch} disabled={dispatching || !dispatchText.trim() || (!!dispatchTo && !agents.some((a) => a.id === dispatchTo))}>
-            {t('commandCenter.dispatch')}
-          </PixelButton>
-          {dispatchMsg && <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>{dispatchMsg}</span>}
-        </div>
-      </Section>
-
-      {!developer && <ResearchRequest ko={ko} leader={godName} />}
-      {!developer && <div className="studio-team">{agents.map(a=><button key={a.id} onClick={()=>select(a.id)}>
-        <strong>{a.name}</strong><span className="studio-role">{a.isGod?(ko?'팀장':'Team lead'):a.description}</span>
-        <small>{a.model || (ko?'기본 모델':'Default model')}</small>
-        {a.sleeping?<small>{ko?'대기 중':'Standby'}</small>:<PixelBadge status={a.status}/>}
-      </button>)}</div>}
-      {developer && <Section title={t('commandCenter.agents')}>
+      <Section title={t('commandCenter.agents')}>
         {agents.map((a) => {
           const agentProvider = inferAgentProvider(a.command, a.provider);
           const agentPreset = providerPreset(agentProvider);
@@ -1024,12 +907,8 @@ function FloorTab({ seed }: { seed: { text: string; seq: number; scope?: string 
             {t('commandCenter.telemetryNote')}
           </Muted>
         </div>
-      </Section>}
+      </Section>
 
-      <ArchivedSection />
-
-
-      {developer && <>
       <Section title={t('commandCenter.directories')}>
         {repos.length === 0 && <Muted>{t('commandCenter.noRepos')}</Muted>}
         {repos.map((r) => (
@@ -1095,76 +974,8 @@ function FloorTab({ seed }: { seed: { text: string; seq: number; scope?: string 
             ))}
           </>
         )}
-      </Section></>}
+      </Section>
     </Scroll>
-  );
-}
-
-// ─── Archived agents — retained + flagged, kept off the floor ────────────────
-
-function ArchivedSection() {
-  const { t } = useTranslation();
-  const archivedAgents = useStore((s) => s.archivedAgents);
-  const removeArchivedAgent = useStore((s) => s.removeArchivedAgent);
-  const [open, setOpen] = useState(false);
-  // Reopen puts a closed agent back on the floor: same id, same cwd, prior
-  // session resumed. Closing an agent RETAINS it, but the only button here
-  // used to be forget, so the record had no way back (#447). The logic is
-  // in hooks/useReopenAgent.ts.
-  const { reopen, reopening, errors } = useReopenAgent();
-  if (archivedAgents.length === 0) return null;
-
-  return (
-    <Section title={t('commandCenter.archived', { count: archivedAgents.length })}>
-      <button
-        onClick={() => setOpen((v) => !v)}
-        style={{
-          display: 'inline-flex', alignItems: 'center', gap: 4,
-          padding: '2px 8px 1px', border: 'none', cursor: 'pointer',
-          background: 'var(--cth-cream-200)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
-          fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-900)',
-          marginBottom: open ? 6 : 0
-        }}
-      >{open ? '▾' : '▸'} {open ? t('commandCenter.hideClosed') : t('commandCenter.showClosed')}</button>
-      {open && archivedAgents.map((a) => (
-        <div key={a.id} style={{
-          display: 'flex', flexDirection: 'column', gap: 4,
-          padding: 6, marginBottom: 6, opacity: 0.7,
-          background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <div style={{
-              width: 24, height: 24, background: `var(--cth-${a.accent}-light)`,
-              boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
-              display: 'flex', alignItems: 'flex-end', justifyContent: 'center', overflow: 'hidden', flexShrink: 0
-            }}>
-              <SpritePortrait character={a.character} scale={1} />
-            </div>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-700)' }}>{a.name}</div>
-              <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', wordBreak: 'break-all' }}>{a.cwd}</div>
-            </div>
-            {/* God has its own boot path (useHive); only workers reopen here. */}
-            {!a.isGod && (
-              <PixelButton
-                size="sm"
-                onClick={() => void reopen(a)}
-                disabled={reopening !== null}
-                title={t('commandCenter.reopenTitle')}
-              >{reopening === a.id ? t('commandCenter.reopening') : t('commandCenter.reopen')}</PixelButton>
-            )}
-            <button
-              onClick={() => removeArchivedAgent(a.id)}
-              title={t('commandCenter.forgetTitle')}
-              style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--cth-ink-500)', flexShrink: 0 }}
-            ><Icon name="x" /></button>
-          </div>
-          {errors[a.id] && (
-            <div style={{ fontSize: 11, color: 'var(--cth-coral)', wordBreak: 'break-word' }}>{errors[a.id]}</div>
-          )}
-        </div>
-      ))}
-    </Section>
   );
 }
 

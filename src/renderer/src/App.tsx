@@ -11,7 +11,6 @@ import { useArabicTerminalSync } from '@/terminal/useArabicTerminalSync';
 import { MemoryPanel } from '@/components/MemoryPanel';
 import { OfficeWorkspace } from '@/components/OfficeWorkspace';
 import { FloorDelivery } from '@/components/CommandCenterPanel';
-import { LuUserPlus } from 'react-icons/lu';
 import { AddAgentModal } from '@/components/AddAgentModal';
 import { MichaelBooting } from '@/components/MichaelBooting';
 import { StudioApp } from '@/studio/StudioApp';
@@ -471,9 +470,6 @@ export function App() {
             right hand push. */}
         <LimitsChip />
         {leader && !fullscreenAgentId && <div className="office-delivery cth-titlebar-nodrag"><FloorDelivery agent={leader} /></div>}
-        <button className="office-hire cth-titlebar-nodrag" onClick={() => setAddAgentOpen(true)}>
-          <LuUserPlus /> {developer ? t('agentStrip.addAgent') : i18n.language.startsWith('ko') ? '팀원 추가' : 'Add teammate'}
-        </button>
         {/* v0.3.4: theme + fullscreen live HERE (top right), not buried in the
             terminal header — and the theme darkens the whole app, terminals
             included (design/theme.ts + tokens.css dark block). */}

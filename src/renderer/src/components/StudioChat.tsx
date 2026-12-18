@@ -184,7 +184,9 @@ function Conversation({
   );
 }
 
-export function StudioChat({ agent, onOutput, onBack }: ChatProps & { onBack: () => void }) {
+export function StudioChat({
+  agent, onOutput, onBack, initialTab,
+}: ChatProps & { onBack: () => void; initialTab: 'chat' | 'profile' }) {
   const mailbox = useStudioMail();
   const ko = useTranslation().i18n.language.startsWith('ko');
   const tabs = [
@@ -197,7 +199,7 @@ export function StudioChat({ agent, onOutput, onBack }: ChatProps & { onBack: ()
     ['skills', ko ? '스킬' : 'Skills'],
     ['memory', ko ? '메모리' : 'Memory'],
   ] as const;
-  const [tab, setTab] = useState<(typeof tabs)[number][0]>('chat');
+  const [tab, setTab] = useState<(typeof tabs)[number][0]>(initialTab);
   const { tasks } = useTaskLedger();
   const assigned = tasksOf(tasks, agent.id);
   const statuses = ko

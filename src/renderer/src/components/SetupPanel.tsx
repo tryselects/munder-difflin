@@ -124,8 +124,7 @@ export function SetupPanel({ onDone }: { onDone?: () => void } = {}) {
   const { t } = useTranslation();
   const [tools, setTools] = useState<ToolStatus[] | null>(null);
   const [busy, setBusy] = useState(false);
-  const requestDispatchSeed = useStore((s) => s.requestDispatchSeed);
-  const requestCommandCenterTab = useStore((s) => s.requestCommandCenterTab);
+  const openTaskDispatch = useStore((s) => s.openTaskDispatch);
 
   const refresh = useCallback(async () => {
     setBusy(true);
@@ -145,8 +144,7 @@ export function SetupPanel({ onDone }: { onDone?: () => void } = {}) {
 
   const askMichael = () => {
     if (missingEssential.length === 0) return;
-    requestDispatchSeed(setupPrompt(missingEssential));
-    requestCommandCenterTab('floor'); // the dispatch box lives on the monitor tab
+    openTaskDispatch(setupPrompt(missingEssential), 'setup');
     // This panel lives in a modal now — leaving it open would hide the very box
     // we just filled in.
     onDone?.();

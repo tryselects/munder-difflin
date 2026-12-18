@@ -66,15 +66,12 @@
 .office-header.cth-window-bar {
   white-space: nowrap;
 }
-.office-header > button:not(.office-hire) {
+.office-header > button {
   box-shadow: none !important;
   border-radius: 6px;
 }
 .office-header > button:hover {
   background: var(--cth-cream-200) !important;
-}
-.office-header > button.office-hire:hover {
-  background: #105e4b !important;
 }
 .office-brand,
 .office-hire,
@@ -245,7 +242,7 @@
   font-weight: 550;
 }
 .office-nav button:enabled:hover,
-.office-caption button:enabled:hover,
+.office-caption button:not(.office-hire):enabled:hover,
 .office-recent button:enabled:hover,
 .office-detail > button:hover,
 .office-roster [data-agent-strip-card]:hover {
@@ -435,7 +432,20 @@
 }
 .office-summary button {
   cursor: pointer;
+}
+.office-summary button + button {
   border-inline-start: 1px solid var(--cth-ink-100);
+}
+.office-summary button[aria-pressed='true'] {
+  color: var(--office-green);
+  font-weight: 650;
+}
+.office-roster .office-caption button + button {
+  margin-inline-start: 0;
+}
+.office-caption button.office-hire {
+  font-size: 13px;
+  gap: 6px;
 }
 .office-summary button:enabled:hover {
   color: var(--cth-ink-900);
@@ -447,7 +457,7 @@
   line-height: 1.35;
   font-weight: 590;
 }
-.office-summary button b {
+.office-summary button[aria-pressed='true'] b {
   color: var(--office-green);
 }
 .office-summary button:last-child b {
@@ -464,10 +474,6 @@
   background: none !important;
   gap: 0 !important;
   padding: 0 15px 20px !important;
-}
-.office-roster [data-agent-strip] > button {
-  margin: 15px auto 8px;
-  height: 34px !important;
 }
 .office-roster [data-agent-strip] > span {
   margin: 0 auto !important;
@@ -762,14 +768,108 @@
 .office-command .office-ticket:focus-visible {
   outline: 2px solid var(--office-green);
 }
-.office-layout .office-roster [data-agent-strip] > button {
-  border: 1px dashed var(--cth-ink-300);
-  box-shadow: none !important;
-  color: var(--cth-ink-500);
-  width: 100%;
-  background: transparent !important;
-}
-
 .office-name:has(.office-role)>span:first-child { flex:0 1 auto!important; }
 .office-role { color:var(--cth-ink-500); font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:46%; font-weight:450; }
 .office-home:empty { border:0; }
+
+.office-roster .office-name {
+  padding-inline-end: 32px;
+}
+.office-member-menu,
+.office-archive summary,
+.office-archived-row,
+.office-archived-row button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 550 13px/1.4 var(--cth-font-ui);
+  color: var(--cth-ink-500);
+}
+.office-member-menu,
+.office-archive summary,
+.office-archived-row button {
+  cursor: pointer;
+  border: 0;
+  border-radius: 6px;
+  padding: 7px;
+  background: transparent;
+}
+.office-member-menu {
+  position: absolute;
+  inset-inline-end: 1px;
+  top: 7px;
+  font-size: 16px;
+}
+.office-member-menu:hover,
+.office-archive summary:hover,
+.office-archived-row button:enabled:hover {
+  color: var(--cth-ink-900);
+  background: var(--cth-cream-200);
+}
+.office-archive {
+  margin-top: 10px;
+}
+.office-archive summary {
+  list-style: none;
+  gap: 9px;
+  padding-block: 10px;
+}
+.office-archive summary::-webkit-details-marker {
+  display: none;
+}
+.office-archive summary svg {
+  font-size: 16px;
+}
+.office-archive summary svg:last-child {
+  margin-inline-start: auto;
+}
+.office-archive[open] summary svg:last-child {
+  transform: rotate(90deg);
+}
+.office-archived-row {
+  padding: 8px 1px 8px 7px;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.office-archived-row .office-initial {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--cth-cream-200);
+}
+.office-archived-row div {
+  flex: 1;
+  min-width: 0;
+}
+.office-archived-row small {
+  display: block;
+  font-weight: 400;
+}
+.office-archived-row button:first-of-type:not(:last-child) {
+  color: var(--office-green);
+  background: var(--office-tint);
+  white-space: nowrap;
+}
+.office-no-work {
+  text-align: center;
+  color: var(--cth-ink-500);
+  font-size: 13px;
+  margin: 24px auto;
+}
+.office-archive [role='alert'],
+.task-dispatch [role='alert'] {
+  color: var(--cth-coral);
+  overflow-wrap: anywhere;
+}
+
+.office-shell [data-agent-menu] {
+  border-radius: 9px;
+  box-shadow: var(--cth-panel-border-dialog) !important;
+  font-size: 13px !important;
+}
+.office-shell [data-menu-item] {
+  border-radius: 5px;
+}

@@ -37,7 +37,7 @@
   font: 14px/1.5 var(--cth-font-ui);
   color: var(--cth-ink-900);
 }
-:is(.studio-team, .studio-outputs, .studio-chat) :is(button, select):not([data-cth-button]) {
+:is(.studio-outputs, .studio-chat) :is(button, select):not([data-cth-button]) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -49,7 +49,7 @@
   font: 550 13px var(--cth-font-ui);
   cursor: pointer;
 }
-:is(.studio-team, .studio-outputs, .studio-chat) button:not([data-cth-button]):hover,
+:is(.studio-outputs, .studio-chat) button:not([data-cth-button]):hover,
 .studio-review select {
   background: var(--cth-cream-200);
 }
@@ -76,7 +76,7 @@
 .studio-outputs > header small {
   flex: 1;
 }
-:is(.studio-chat, .studio-outputs, .studio-team) :is(small, p),
+:is(.studio-chat, .studio-outputs) :is(small, p),
 .studio-chat header span {
   color: var(--cth-ink-500);
   font-size: 12px;
@@ -137,23 +137,11 @@
 .studio-working {
   padding: 8px 16px;
 }
-.studio-thread > button,
-.studio-team button:not([data-cth-button]) {
+.studio-thread > button {
   width: 100%;
   text-align: start;
   min-height: 52px;
   border-bottom: 1px solid var(--cth-ink-100);
-}
-.studio-team button > .studio-role {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--cth-ink-500);
-}
-.studio-team button small {
-  margin-inline: 6px;
 }
 .studio-outputs {
   container-type: inline-size;

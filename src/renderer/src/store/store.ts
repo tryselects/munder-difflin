@@ -344,16 +344,14 @@ interface State {
   reorderAgents: (fromId: string, toId: string) => void; // move agent fromId into toId's slot (AgentStrip drag-reorder) and persist the new order
   /** One-shot request to open a Command-Center tab (e.g. clicking the office
    *  task board → 'tasks'). `seq` makes repeated identical requests distinct. */
-  ccTabRequest: { tab: string; seq: number } | null;
+  ccTabRequest: { tab: string; seq: number; dispatch?: { text?: string; scope?: string } } | null;
   requestCommandCenterTab: (tab: string) => void;
   /** The task shown over the current panel, or over the fullscreen terminal. */
   taskDetailId: string | null;
   openTaskDetail: (id: string) => void;
   closeTaskDetail: () => void;
-  /** One-shot prefill for the Command Center's dispatch box (a task detail's
-   *  "assign" from anywhere in the app). seq-keyed like ccTabRequest. */
-  dispatchSeedRequest: { text: string; seq: number; scope?: string } | null;
-  requestDispatchSeed: (text: string, scope?: string) => void;
+  /** Open Tasks and its composer together. Optional prefills have their own draft. */
+  openTaskDispatch: (text?: string, scope?: string) => void;
   /** Unsent ASK ME answer drafts, keyed by task id — so switching tabs (which
    *  unmounts the ask-me view) doesn't eat a half-typed answer. Each keeps the
    *  question it was written on (`key`: picksKey), like the picks: a note is
@@ -1118,9 +1116,18 @@ export const useStore = create<State>((set, get) => ({
   taskDetailId: null,
   openTaskDetail: (id) => set({ taskDetailId: id }),
   closeTaskDetail: () => set({ taskDetailId: null }),
-  dispatchSeedRequest: null,
-  requestDispatchSeed: (text, scope) =>
-    set((s) => ({ dispatchSeedRequest: { text, scope, seq: (s.dispatchSeedRequest?.seq ?? 0) + 1 } })),
+  openTaskDispatch: (text, scope) => set((s) => {
+    const lead = s.agents.find((a) => a.isGod);
+    if (!lead) return s;
+    if (lead.id !== s.selectedId) persistAgents(s.agents, lead.id);
+    return {
+      selectedId: lead.id,
+      fullscreenAgentId: s.fullscreenAgentId ? lead.id : null,
+      agentPaneOpen: true,
+      taskDetailId: null,
+      ccTabRequest: { tab: 'tasks', seq: (s.ccTabRequest?.seq ?? 0) + 1, dispatch: { text, scope } }
+    };
+  }),
   answerDrafts: {},
   setAnswerDraft: (taskId, key, text) =>
     set((s) => ({ answerDrafts: { ...s.answerDrafts, [taskId]: { key, text } } })),

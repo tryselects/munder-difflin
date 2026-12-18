@@ -12,7 +12,7 @@
  * Pause or Resume asks the control snapshot when the menu opens, because
  * the store does not hold that flag; until it answers the row says Pause.
  */
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useStore } from '@/store/store';
@@ -22,6 +22,7 @@ import { disposeTerminal } from '../terminalPool';
 type AgentControlSnapshot = NonNullable<Awaited<ReturnType<typeof window.cth.controlSnapshot>>>;
 
 export interface AgentMenuHandlers {
+  openLabel?: string;
   onOpen: (id: string) => void;
   onMessage: (id: string) => void;
   onRename: (id: string) => void;
@@ -29,7 +30,7 @@ export interface AgentMenuHandlers {
   onEditNote?: (id: string) => void;
 }
 
-interface Target { id: string; x: number; y: number }
+interface Target { id: string; x: number; y: number; trigger: Element }
 
 /** Wire a surface: `open` goes on each row's onContextMenu, `element` is
  *  drawn once by the surface (a portal, so a clipped strip cannot cut it). */
@@ -38,7 +39,15 @@ export function useAgentMenu(handlers: AgentMenuHandlers): { open: (e: React.Mou
   const open = useCallback((e: React.MouseEvent, id: string) => {
     e.preventDefault();
     e.stopPropagation();
-    setTarget({ id, x: e.clientX, y: e.clientY });
+    const anchor = e.currentTarget.getBoundingClientRect();
+    const trigger = e.currentTarget;
+    if (e.type === 'click') {
+      setTarget((current) => current?.trigger === trigger
+        ? null
+        : { id, trigger, x: anchor.right - MENU_W, y: anchor.bottom });
+    } else {
+      setTarget({ id, trigger, x: e.clientX || anchor.left, y: e.clientY || anchor.bottom });
+    }
   }, []);
   const close = useCallback(() => setTarget(null), []);
   const element = target ? <AgentMenu target={target} handlers={handlers} onClose={close} /> : null;
@@ -61,14 +70,33 @@ function AgentMenu({ target, handlers, onClose }: { target: Target; handlers: Ag
     return () => { alive = false; };
   }, [target.id]);
 
-  // Outside click, Escape, or the agent leaving the floor all close it.
+  // The menu is portalled out of the scrollable roster. Move keyboard
+  // focus into the menu and return it to the trigger on dismissal.
+  const menuRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const onDown = (e: MouseEvent) => { if (!(e.target instanceof Element) || !e.target.closest('[data-agent-menu]')) onClose(); };
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    menuRef.current?.querySelector('button')?.focus({ preventScroll: true });
+    const onDown = (e: MouseEvent) => {
+      if (e.target instanceof Node && (menuRef.current?.contains(e.target) ||
+        (target.trigger.matches('button') && target.trigger.contains(e.target)))) return;
+      onClose();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+        if (target.trigger instanceof HTMLElement) target.trigger.focus({ preventScroll: true });
+        return;
+      }
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      const items = Array.from(menuRef.current?.querySelectorAll('button') ?? []);
+      if (!items.length) return;
+      e.preventDefault();
+      const index = items.findIndex((item) => item === document.activeElement);
+      items[(index + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+    };
     window.addEventListener('mousedown', onDown);
     window.addEventListener('keydown', onKey);
     return () => { window.removeEventListener('mousedown', onDown); window.removeEventListener('keydown', onKey); };
-  }, [onClose]);
+  }, [onClose, target]);
   useEffect(() => { if (!agent) onClose(); }, [agent, onClose]);
   if (!agent) return null;
 
@@ -101,7 +129,11 @@ function AgentMenu({ target, handlers, onClose }: { target: Target; handlers: Ag
 
   return createPortal(
     <div
+      ref={menuRef}
       role="menu" data-agent-menu={agent.id} aria-label={agent.name}
+      onBlur={(event) => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== target.trigger) onClose();
+      }}
       onMouseDown={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.preventDefault()}
       style={{
@@ -112,7 +144,7 @@ function AgentMenu({ target, handlers, onClose }: { target: Target; handlers: Ag
         fontFamily: 'var(--cth-font-ui)', fontSize: 12
       }}
     >
-      <Item label={t('agentMenu.open')} onClick={() => run(() => handlers.onOpen(agent.id))} />
+      <Item label={handlers.openLabel ?? t('agentMenu.open')} onClick={() => run(() => handlers.onOpen(agent.id))} />
       <Item label={t('agentMenu.message')} onClick={() => run(() => handlers.onMessage(agent.id))} />
       <Rule />
       <Item data="pause" label={paused ? t('agentMenu.resumeTools') : t('agentMenu.pauseTools')} onClick={() => run(pause)} />
@@ -125,7 +157,7 @@ function AgentMenu({ target, handlers, onClose }: { target: Target; handlers: Ag
       {!agent.isGod && <Rule />}
       {!agent.isGod && <Item data="archive" danger label={t('agentMenu.archive')} onClick={() => run(archive)} />}
     </div>,
-    document.body
+    document.querySelector('.office-shell') ?? document.body
   );
 }
 
