@@ -29,8 +29,9 @@ export function TeamChat({
   const ko = i18n.language.startsWith('ko');
   const { mail, failed } = useStudioMail();
   const sent = useStore((s) => s.sentLog);
-  const [recipient, setRecipient] = useState('');
-  const target = agents.find((a) => a.id === recipient);
+  // Only store a manual choice for this visit. The leader can load after chat opens.
+  const [recipient, setRecipient] = useState<string>();
+  const target = agents.find((a) => a.id === recipient) ?? agents.find((a) => a.isGod);
   const thread = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const offset = useRef(0);
@@ -239,6 +240,7 @@ export function TeamChat({
               onClick={() => select(a.id)}
             >
               {a.name}
+              {a.isGod && (ko ? ' · 팀장' : ' · Team lead')}
             </button>
           ))}
         </div>
