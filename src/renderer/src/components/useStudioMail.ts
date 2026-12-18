@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { StudioMail } from '@shared/studioChat';
 
+// Persisted sends can belong to a previous office with the same agent ids.
+// Only include older sends when the current agent's transcript confirms them.
+export const chatSessionStart = Date.now();
+
 export function useStudioMail() {
   const [mail, setMail] = useState<StudioMail[]>([]);
   const [failed, setFailed] = useState(false);

@@ -85,3 +85,25 @@ test('only a complete, single pending human dispatch admits live assistant updat
   assert.deepEqual(chat([request, done]), []);
   assert.deepEqual(chat([]), []);
 });
+
+const { lastDirectMessage } = require('./load-ts.cjs')('src/shared/studioChat.ts');
+test('DM list scopes replies to the recipient and excludes internal traffic', () => {
+  const mail = [request, assignment, returned, done];
+  const turns = [user('internal', 5000), reply('not a DM', 5500)];
+  assert.equal(lastDirectMessage('editor', [], mail, turns, 5000), undefined);
+  assert.equal(lastDirectMessage('god', [], mail, turns, 5000).text, done.body);
+  const log = [{ id: '1', text: 'choose a cut', ts: 6000, status: 'sent' }];
+  assert.equal(lastDirectMessage('editor', log, mail, turns, 6500), undefined);
+  const messages = [
+    ...turns,
+    user('choose a cut', 6100),
+    reply('cut two', 6200),
+    user('auto', 6300),
+    reply('internal', 6400),
+  ];
+  assert.equal(lastDirectMessage('editor', log, mail, messages, 5000).text, 'cut two');
+  log.push({ id: '2', text: 'try cut three', ts: 7000, status: 'queued' });
+  assert.equal(lastDirectMessage('editor', log, mail, messages, 5000).status, 'queued');
+  log[1].status = 'dropped';
+  assert.equal(lastDirectMessage('editor', log, mail, messages, 5000).text, 'cut two');
+});

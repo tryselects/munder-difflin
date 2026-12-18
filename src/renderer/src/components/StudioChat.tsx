@@ -1,4 +1,5 @@
-import { useStudioMail } from './useStudioMail';
+import { LuArrowLeft } from 'react-icons/lu';
+import { chatSessionStart, useStudioMail } from './useStudioMail';
 import { conversationRows, pendingDispatches, studioTimeline, type StudioMail } from '@shared/studioChat';
 import { chatText } from '@shared/officeOutputs';
 import { useState, useEffect, useRef, useLayoutEffect } from 'react';
@@ -10,8 +11,6 @@ import { tasksOf, useTaskLedger } from '@/store/taskLedger';
 import { applyTail, applyNewer, EMPTY_WINDOW, clockOf } from './historyModel';
 import { MessageQueueComposer, useTerminalAsking } from './MessageQueueComposer';
 import { ThreadsPanel } from './ThreadsPanel';
-
-const sessionStart = Date.now();
 
 function useTranscript(agentId: string) {
   const [history, setHistory] = useState(EMPTY_WINDOW);
@@ -79,7 +78,7 @@ function Conversation({
   const direct = conversationRows(
     history.items,
     log ?? [],
-    sessionStart,
+    chatSessionStart,
     archive,
     pendingDispatches(mail, agent.id),
   );
@@ -183,7 +182,7 @@ function Conversation({
   );
 }
 
-export function StudioChat({ agent, onOutput }: ChatProps) {
+export function StudioChat({ agent, onOutput, onBack }: ChatProps & { onBack: () => void }) {
   const mailbox = useStudioMail();
   const ko = useTranslation().i18n.language.startsWith('ko');
   const tabs = [
@@ -205,6 +204,13 @@ export function StudioChat({ agent, onOutput }: ChatProps) {
   return (
     <div className="studio-chat">
       <header>
+        <button
+          className="studio-chat-back"
+          onClick={onBack}
+          aria-label={ko ? '대화 목록으로 돌아가기' : 'Back to conversations'}
+        >
+          <LuArrowLeft />
+        </button>
         <strong>{agent.name}</strong>
         <span title={agent.description}>{agent.isGod ? (ko ? '팀장' : 'Team lead') : agent.description}</span>
       </header>

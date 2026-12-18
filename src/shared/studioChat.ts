@@ -106,3 +106,20 @@ export function studioTimeline(
   }
   return timeline;
 }
+
+// The DM list includes queued sends, but never substitutes a private team
+// handoff or an automated terminal turn for a message to the user.
+export function lastDirectMessage(
+  agent: string,
+  log: SentEntry[],
+  mail: StudioMail[],
+  items: HistoryItem[],
+  sessionStart: number,
+) {
+  const direct = conversationRows(items, log, sessionStart, false, pendingDispatches(mail, agent));
+  const queued = log.filter((e) => e.status === 'queued').map((e) => ({ ...e, mine: true }));
+  const personal = mail.filter((m) => m.from === 'human' || m.to === 'human');
+  return studioTimeline([...direct, ...queued], personal, agent)
+    .filter((row) => row.status !== 'dropped')
+    .at(-1);
+}

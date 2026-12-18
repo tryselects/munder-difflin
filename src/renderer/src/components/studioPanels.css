@@ -513,3 +513,72 @@
   overflow: auto;
   overflow-wrap: anywhere;
 }
+
+.studio-chat button.studio-chat-back:not([data-cth-button]) {
+  padding: 6px;
+  margin-inline-start: -6px;
+  font-size: 16px;
+}
+.studio-conversations > header {
+  border-bottom: 1px solid var(--cth-ink-100);
+}
+.conversation-list {
+  overflow-y: auto;
+  padding: 6px 8px;
+}
+.conversation-list p {
+  padding-inline: 12px;
+}
+.studio-chat .conversation-list button[data-conversation] {
+  width: 100%;
+  text-align: start;
+  padding: 14px 10px;
+  gap: 12px;
+  border-radius: 9px;
+}
+.conversation-avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  height: 44px;
+  width: 44px;
+  background: var(--cth-cream-200);
+  border-radius: 12px;
+}
+.conversation-summary {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.5;
+}
+.conversation-summary > div:first-child {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+}
+.conversation-summary strong {
+  max-width: 55%;
+  font-size: 14px;
+}
+.conversation-summary small {
+  flex: 1;
+}
+.conversation-summary strong, .conversation-summary small, .conversation-preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.conversation-preview {
+  margin-top: 3px;
+  font-weight: 400;
+}
+.conversation-preview b {
+  color: var(--office-green);
+  font-weight: 590;
+}
+.conversation-list svg, .conversation-summary time, .conversation-preview {
+  color: var(--cth-ink-500);
+}
+.conversation-summary time {
+  flex: none;
+  font-size: 11px;
+}

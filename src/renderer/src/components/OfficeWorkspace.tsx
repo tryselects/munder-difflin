@@ -33,6 +33,7 @@ import { TaskDetailOverlay } from './TaskDetailOverlay';
 import { SidebarSplitter } from './SidebarSplitter';
 import type { StudioMail } from '@shared/studioChat';
 import { StudioChat } from './StudioChat';
+import { ConversationList } from './ConversationList';
 import { OfficeOutputs } from './OfficeOutputs';
 import './officeWorkspace.css';
 import './studioPanels.css';
@@ -107,7 +108,9 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
         ? 'outputs'
         : (current?.key ?? (developer && details ? 'terminal' : undefined))
       : undefined;
-  const employee = !page && details && agent && (!agent.isGod || !developer) ? agent : null;
+  const chatList = !developer && request?.tab === 'chat';
+  const openChats = () => useStore.getState().requestCommandCenterTab('chat');
+  const employee = !chatList && !page && details && agent && (!agent.isGod || !developer) ? agent : null;
 
   useEffect(() => {
     const find = (e: KeyboardEvent) => {
@@ -201,7 +204,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
           <button
             title="Office"
             data-page="office"
-            aria-current={!page && !employee?.isGod ? 'page' : undefined}
+            aria-current={!page && !chatList && (!employee || developer) ? 'page' : undefined}
             onClick={() => {
               setQuery('');
               home();
@@ -210,14 +213,14 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
             <LuHouse />
             <span>Office</span>
           </button>
-          {!developer && leader && matches(label('Chat', '채팅')) && (
+          {!developer && matches(label('Chat', '채팅')) && (
             <button
               data-page="chat"
               title={label('Chat', '채팅')}
-              aria-current={employee?.isGod ? 'page' : undefined}
+              aria-current={chatList || employee ? 'page' : undefined}
               onClick={() => {
                 setQuery('');
-                useStore.getState().select(leader.id);
+                openChats();
               }}
             >
               <LuMessagesSquare />
@@ -315,6 +318,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
             )}
           </section>
         )}
+        {chatList && <ConversationList />}
         {employee && (
           <div className="office-detail">
             {developer ? (
@@ -329,6 +333,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
               <StudioChat
                 key={employee.id}
                 agent={employee}
+                onBack={openChats}
                 onOutput={(m) => {
                   setDelivery(m);
                   navigate('outputs');
@@ -337,13 +342,13 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
             )}
           </div>
         )}
-        {(page || (employee && !developer)) && (
+        {(chatList || page || (employee && !developer)) && (
           <button className="office-close" aria-label={back} title={back} onClick={home}>
             <LuX />
           </button>
         )}
         {/* AgentStrip owns session restore, so keep it mounted behind the active panel. */}
-        <div className="office-roster" hidden={!!employee || !!page}>
+        <div className="office-roster" hidden={chatList || !!employee || !!page}>
           <div className="office-caption">
             <strong>{teamMonitor}</strong>
             <button
