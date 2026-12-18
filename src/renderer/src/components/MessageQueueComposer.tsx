@@ -1,4 +1,4 @@
-import { chatText } from '@shared/officeOutputs';
+import { chatText, referenceBrief, usesReference } from '@shared/officeOutputs';
 import { ClipboardEvent, DragEvent, KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { StuckQueueNotice } from './StuckQueueNotice';
 import { useTranslation } from 'react-i18next';
@@ -125,6 +125,18 @@ export function MessageQueueComposer({ agent,chat }: MessageQueueComposerProps) 
     if (atts.length) addAttachments(atts);
   };
 
+  const productionDir = useRef('');
+  useEffect(() => {
+    if (!chat || !agent.isGod) return;
+    let active = true;
+    void window.cth.skillsLocal().then((skills) => {
+      if (active) {
+        productionDir.current = skills.find((s) => s.scope === 'bundled' && s.name === 'channel-research')?.path ?? '';
+      }
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [chat, agent.isGod]);
+
   const canSend = !!text.trim() || attachments.length > 0;
 
   const queueIt = () => {
@@ -136,7 +148,10 @@ export function MessageQueueComposer({ agent,chat }: MessageQueueComposerProps) 
           ? `${text}\n\nAttached files:\n`
           : 'Attached files:\n') + attachments.map((a) => `- ${a.path} (${a.name})`).join('\n')
       : text;
-    enqueueMessage(agent.id, body, { person: true });
+    const instructions = chat && agent.isGod && usesReference(body) && !body.startsWith('/')
+      ? referenceBrief(productionDir.current || 'channel-research')
+      : '';
+    enqueueMessage(agent.id, body + instructions, { person: true });
     // Counted HERE, at the composer's submit, and NOT inside enqueueMessage:
     // that store action is also how work orders, Slack inbound, nudges and
     // compact commands reach an agent, and none of those is a person sending a

@@ -1,4 +1,5 @@
 import Markdown from 'react-markdown';
+import { ReferenceRequest } from './ResearchRequest';
 import remarkGfm from 'remark-gfm';
 import { useStudioMail } from './useStudioMail';
 import type { StudioMail } from '@shared/studioChat';
@@ -401,6 +402,15 @@ export function OfficeOutputs({ agents, leader, onDispatch, delivery }: Props) {
                   ))}
               </select>
             </div>
+          )}
+          {project.run && !!refIds?.length && (
+            <ReferenceRequest
+              key={'request:' + (reference ?? project.key)}
+              ko={ko}
+              run={project.run}
+              id={reference?.split('/')[1]}
+              name={reference ? names[reference.split('/')[1]] : undefined}
+            />
           )}
           {delivery && !selected && !requested && (
             <small role="alert">

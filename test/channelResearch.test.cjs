@@ -67,3 +67,20 @@ test('renderer can switch references after a reload of a previous Classic proces
   assert.equal(result.files.length, 2);
   assert.equal(result.files[1].relative, prefix + 'references/bbbbbbbbbbb/frames.jpg');
 });
+
+test('production binds the exact analysis folder and keeps the internal brief out of chat', () => {
+  const { referenceBrief, usesReference } = load('src/shared/officeOutputs.ts');
+  const order = referenceBrief('/skills path', 'MrBeast-123', 'rqsRdfdN4uI');
+  assert.match(order, /outputs\/channel-research\/MrBeast-123/);
+  assert.match(order, /rqsRdfdN4uI/);
+  assert.match(order, /reference-short-editor-v0/);
+  assert.match(order, /fresh independent judge/);
+  assert.match(order, /review.py judge before review.py release/);
+  assert.match(referenceBrief('/skills', 'Other'), /PD selects/);
+  assert.equal(chatText('작업' + order), '작업');
+  assert.throws(() => referenceBrief('/skill', '../old', 'rqsRdfdN4uI'));
+  assert.throws(() => referenceBrief('/skill', 'run', '../abc'));
+  assert.ok(usesReference('이 분석 결과로 쇼츠 제작해 줘'));
+  assert.ok(usesReference('use the reference for a short'));
+  assert.equal(usesReference('일정이 어떻게 돼?'), false);
+});

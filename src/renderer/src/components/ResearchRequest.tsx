@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { channelBrief, channelUrl } from '@shared/officeOutputs';
+import { channelBrief, channelUrl, referenceBrief } from '@shared/officeOutputs';
 
 export function ResearchRequest({ ko, leader }: { ko: boolean; leader: string }) {
   const [value, setValue] = useState('');
@@ -67,6 +67,102 @@ export function ResearchRequest({ ko, leader }: { ko: boolean; leader: string })
         <button disabled={!url || sending}>{ko ? '분석 요청' : 'Request analysis'}</button>
       </form>
       {value && !url && <p>{ko ? '유튜브 채널 주소를 입력하세요.' : 'Enter a YouTube channel URL.'}</p>}
+      {status && <p role="status">{status}</p>}
+    </details>
+  );
+}
+
+export function ReferenceRequest({
+  ko,
+  run,
+  id,
+  name,
+}: {
+  ko: boolean;
+  run: string;
+  id?: string;
+  name?: string;
+}) {
+  const [source, setSource] = useState('');
+  const [status, setStatus] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function request() {
+    if (!source.trim() || busy) return;
+    setBusy(true);
+    setStatus('');
+    try {
+      const skills = await window.cth.skillsLocal();
+      const skill = skills.find((s) => s.name === 'channel-research' && s.scope === 'bundled');
+      if (!skill) throw Error(ko ? '채널 분석 스킬을 찾지 못했어요.' : 'Channel research skill unavailable.');
+      const pick = id ? name || id : ko ? 'PD가 선정' : 'PD selects';
+      const body =
+        (ko
+          ? '채널 분석을 적용해 쇼츠 한 편을 만들어 줘.\n분석 프로젝트 · ' +
+            run +
+            '\n레퍼런스 · ' +
+            pick +
+            '\n롱폼 · '
+          : 'Create one Short using this channel analysis.\nResearch · ' +
+            run +
+            '\nReference · ' +
+            pick +
+            '\nSource · ') +
+        source.trim() +
+        referenceBrief(skill.path, run, id);
+      const result = await window.cth.hiveSend(
+        {
+          to: 'god',
+          act: 'request',
+          subject: ko ? '레퍼런스 기반 쇼츠 제작' : 'Reference-based Short',
+          body,
+        },
+        'human',
+      );
+      if (!result.ok) throw Error(result.error);
+      setSource('');
+      setStatus(
+        ko
+          ? 'PD에게 전달했어요. 채팅에서 진행 상황을 확인하세요.'
+          : 'Sent to the PD. Follow progress in Chat.',
+      );
+    } catch (error) {
+      setStatus((ko ? '전달 실패 · ' : 'Failed · ') + String(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <details className="studio-research studio-production">
+      <summary>
+        {ko ? '이 분석으로 쇼츠 만들기' : 'Create a Short from this analysis'} ·{' '}
+        <small>{id ? name || id : ko ? 'PD가 레퍼런스 선정' : 'PD selects a reference'}</small>
+      </summary>
+      <p>
+        {ko
+          ? '편집자가 자막과 화면 구성을 재현하고, 매번 새 검수자가 원본 스타일과 비교해요. 연결된 AI 계정의 사용량이 발생해요.'
+          : 'The editor matches captions and framing. A fresh reviewer compares each version. Uses your connected AI account.'}
+      </p>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void request();
+        }}
+      >
+        <input
+          aria-label={ko ? '롱폼 원본' : 'Long-form source'}
+          placeholder={
+            ko ? '영상 URL, 파일 경로 또는 이 채널 최신 롱폼' : 'Video URL, local path or latest upload'
+          }
+          disabled={busy}
+          required
+          value={source}
+          onChange={(e) => {
+            setSource(e.target.value);
+            setStatus('');
+          }}
+        />
+        <button className="studio-action" disabled={!source.trim() || busy}>{ko ? '제작 요청' : 'Request edit'}</button>
+      </form>
       {status && <p role="status">{status}</p>}
     </details>
   );

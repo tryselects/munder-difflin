@@ -6,6 +6,7 @@ from datetime import datetime
 from statistics import median
 import re
 
+from style import status
 from collect import ID, REPORT, save, read, rank, selection
 
 FIELDS = {
@@ -129,7 +130,7 @@ def scene_table(root, r):
         if (ref / "ref_stems.json").exists()
         else "음원 미분리. 배경음과 현장음 구분은 보류."
     )
-    for name in ("장면 검수.md", "분석 메모.md"):
+    for name in ("장면 검수.md", "분석 메모.md", "스타일 분석.md"):
         if (ref / name).exists():
             lines.extend(["", section(ref / name)])
     save(ref / "장면표.md", "\n".join(lines))
@@ -199,6 +200,7 @@ def report(root):
         ref = root / "references" / r["id"]
         notes = optional(ref / "observations.json")
         lines.extend([f"### {r['rank']}위 · {link(r)}", "", r["reason"], ""])
+        lines.extend([status(ref), ""])
         if (
             not all(notes.get(k) for k in FIELDS)
             or not (ref / "measurements.json").exists()

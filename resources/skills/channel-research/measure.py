@@ -1,7 +1,9 @@
 """Measure only selected clips. Keep verified observations separate from automatic cuts."""
 
 import argparse
+import filecmp
 import json
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -152,8 +154,15 @@ def measure(path, ref, skill, deep=False, words=False):
 
     if words and not (ref / "words.json").exists():
         tool("words", "--out", ref / "words.json")
-    if deep:
+    if deep and not (ref / "cut_candidates.json").exists():
         tool("cut_candidates", "--out", ref / "cut_candidates.json")
+    if deep and (
+        not (ref / "ref_stems.json").is_file()
+        or not all(
+            (ref / "ref_stems" / f"{kind}.wav").is_file()
+            for kind in ("dialogue", "music", "effects")
+        )
+    ):
         tool("stems", "--out", ref / "ref_stems", "--json", ref / "ref_stems.json")
     stems = (
         ["--stems", ref / "ref_stems.json"] if (ref / "ref_stems.json").exists() else []
@@ -184,6 +193,13 @@ def process(args, row):
                 path = args.media / (key + ".mp4")
                 if not path.is_file():
                     raise FileNotFoundError(path)
+                if original.is_symlink():
+                    raise ValueError("Invalid reference file")
+                if original.exists() and not filecmp.cmp(path, original, shallow=False):
+                    raise ValueError("Local reference changed. Use a fresh run.")
+                if args.keep_source and not original.exists():
+                    shutil.copyfile(path, original)
+                    path = original
             elif original.is_symlink():
                 raise ValueError("Invalid reference file")
             elif original.is_file():
@@ -248,7 +264,9 @@ if __name__ == "__main__":
         "--words", action="store_true", help="Run v0 local transcription"
     )
     parser.add_argument(
-        "--keep-source", action="store_true", help="Keep selected downloads for frame review"
+        "--keep-source",
+        action="store_true",
+        help="Keep selected downloads for frame review",
     )
     parser.add_argument("--ids", nargs="+")
     args = parser.parse_args()

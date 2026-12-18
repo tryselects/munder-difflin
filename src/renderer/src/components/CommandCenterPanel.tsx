@@ -1,5 +1,5 @@
 import { ResearchRequest } from './ResearchRequest';
-import { deliveryBrief } from '@shared/officeOutputs';
+import { deliveryBrief, referenceBrief, usesReference } from '@shared/officeOutputs';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PixelPanel } from './PixelPanel';
@@ -564,6 +564,11 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
   const dispatch = async () => {
     let body = dispatchText.trim();
     if (!body) return;
+    if (!developer && usesReference(body)) {
+      const skills = await window.cth.skillsLocal().catch(() => []);
+      const skill = skills.find((s) => s.scope === 'bundled' && s.name === 'channel-research');
+      body += referenceBrief(skill?.path || 'channel-research');
+    }
     if (!developer && deliver) {
       const folder = await window.cth.outputFolder().catch(() => null);
       if (!folder) {
