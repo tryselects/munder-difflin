@@ -566,7 +566,7 @@ export function App() {
       {developer && fullscreenAgentId && <FullscreenTerminal config={config} />}
       {developer && <IdeShortcut />}
       {developer && ideOpen && <IdePanel />}
-      <TaskDetailOverlay />
+      {developer && fullscreenAgentId && <TaskDetailOverlay />}
 
       {/* THE OVERLAY SLOT. At the app root and outside the floor region on
           purpose: a finished run is a fact about this machine, not about

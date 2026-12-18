@@ -164,6 +164,22 @@
   border-bottom: 1px solid var(--cth-ink-100);
   font-size: 16px;
 }
+@container (width < 430px) {
+  .studio-outputs > header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-content: center;
+    gap: 0 6px;
+  }
+  .studio-outputs > header button {
+    grid-area: 1 / 2 / 3 / 3;
+  }
+  .studio-outputs > header small {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
 .studio-library {
   display: flex;
   min-height: 0;

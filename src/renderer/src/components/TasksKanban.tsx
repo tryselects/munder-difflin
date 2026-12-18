@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { LuX } from 'react-icons/lu';
 import { Icon } from './Icon';
 import { PixelBadge } from './PixelBadge';
 import { useStore } from '@/store/store';
@@ -193,10 +194,7 @@ export function TasksKanban() {
   const { t } = useTranslation();
   const agents = useStore((s) => s.agents);
   const [tasks, setTasks] = useState<HiveTask[]>([]);
-  // Detail view: cards show just the title — clicking one opens the full
-  // breakdown as an APP-WIDE overlay over the office floor (see
-  // TaskDetailOverlay) — the content grows (contracts, deps, human Q&A), so it
-  // gets the big stage instead of the narrow side panel.
+  // Cards and the office floor share the detail host in the right panel.
   const openTaskDetail = useStore((s) => s.openTaskDetail);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -251,7 +249,7 @@ export function TasksKanban() {
       </div>
 
       {/* Columns */}
-      <div style={{
+      <div className="office-board" style={{
         flex: 1, minHeight: 0, display: 'flex', gap: 8, padding: 10, overflowX: 'auto'
       }}>
         {COLUMNS.map((col) => {
@@ -375,10 +373,7 @@ function TaskCard({ task, accent, assigneeName, onOpen, onDismiss }: {
 // The full breakdown of one task: status, assignee, priority, the complete
 // description (the god writes 4-part dispatch contracts in there — preserved
 // line by line), dependencies resolved to their titles, the human Q&A trail,
-// and the move/assign controls that used to crowd every card. Rendered as an
-// APP-WIDE overlay (over the office floor) — this content grows, so it gets
-// the big stage instead of the narrow side panel. Exported for App's
-// TaskDetailOverlay; opened via the store's openTaskDetail from anywhere.
+// and the move/assign controls. The host is shared by the dock and fullscreen.
 
 export function TaskDetail({ task, all, assigneeName, onMove, onAssign, onClose }: {
   task: HiveTask;
@@ -398,16 +393,15 @@ export function TaskDetail({ task, all, assigneeName, onMove, onAssign, onClose 
     .filter((t): t is HiveTask => !!t);
   const created = new Date(task.createdAt);
   return (
-    <div
-      onClick={onClose}
-      style={{
-        position: 'fixed', inset: 0, zIndex: 280,
-        background: 'rgba(26, 19, 32, 0.6)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24
-      }}
-    >
-      <div onClick={(e) => e.stopPropagation()} style={{ width: 720, maxWidth: '94vw', maxHeight: '90vh', display: 'flex' }}>
-        <PixelPanel title={t('kanban.taskTitle')} noPadding style={{ display: 'flex', flexDirection: 'column', width: '100%', minHeight: 0 }}>
+    <div className="office-task-detail" onClick={onClose}>
+      <div onClick={(e) => e.stopPropagation()}>
+        <PixelPanel noPadding style={{ display: 'flex', flexDirection: 'column', width: '100%', minHeight: 0 }}>
+          <div className="office-caption">
+            <strong>{t('kanban.taskTitle')}</strong>
+            <button aria-label={t('common.close')} title={t('common.close')} onClick={onClose}>
+              <LuX />
+            </button>
+          </div>
           <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10, minHeight: 0, overflowY: 'auto' }}>
             {/* Title under a status-colored bar */}
             <div style={{ borderLeft: `4px solid ${col.accent}`, paddingLeft: 8 }}>
@@ -530,7 +524,6 @@ export function TaskDetail({ task, all, assigneeName, onMove, onAssign, onClose 
                   <Icon name="arrow-right" /> {t('kanban.assign')}
                 </span>
               </PixelButton>
-              <PixelButton variant="ghost" size="sm" onClick={onClose}>{t('common.close')}</PixelButton>
             </div>
           </div>
         </PixelPanel>

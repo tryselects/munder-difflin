@@ -275,18 +275,15 @@
   flex: 1;
   min-width: 0;
 }
-.office-overview,
-.office-command {
+.office-overview {
   position: absolute;
   inset: 0;
   display: flex;
   flex-direction: column;
+  padding: 0 20px;
 }
 .office-command > div {
   box-shadow: none !important;
-}
-.office-overview {
-  padding: 0 20px;
 }
 .office-caption {
   height: 60px;
@@ -369,17 +366,45 @@
   margin-inline-start: auto;
 }
 .office-right {
+  position: relative;
   flex: none;
   display: flex;
   flex-direction: column;
   border-inline-start: 1px solid var(--cth-ink-100);
 }
 .office-roster:not([hidden]),
+.office-command,
 .office-detail {
   display: flex;
   flex-direction: column;
   min-height: 0;
   flex: 1;
+}
+.office-close {
+  position: absolute;
+  inset-inline-end: 12px;
+  top: 14px;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  color: var(--cth-ink-500);
+  background: transparent;
+  cursor: pointer;
+  font-size: 17px;
+}
+.office-close:hover {
+  background: var(--cth-cream-200);
+  color: var(--cth-ink-900);
+}
+.office-right :is(.studio-chat, .studio-outputs) > header {
+  min-height: 60px;
+  padding-inline-end: 52px;
+}
+.office-right .studio-chat > header strong {
+  font-size: 16px;
 }
 .office-detail > button {
   margin: 8px;
@@ -484,7 +509,8 @@
   height: 16px !important;
 }
 .office-command .cc-heading {
-  padding: 12px 16px !important;
+  padding: 8px 16px !important;
+  padding-inline-end: 52px !important;
   border-color: var(--cth-ink-100) !important;
 }
 .office-command .cc-heading > div:first-child {
@@ -586,6 +612,61 @@
   box-shadow: none !important;
   background: var(--cth-cream-200) !important;
   min-width: 140px !important;
+}
+.office-command[data-active='tasks'] {
+  container: office-tasks / inline-size;
+}
+/* Use one scroll area in the narrow panel. A wide panel keeps the four lanes. */
+@container office-tasks (width < 610px) {
+  .office-board {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+  .office-board .office-column {
+    flex: none !important;
+  }
+  .office-column .office-status {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+}
+/* Fullscreen tools use a modal. In the office only the dock is covered,
+   keeping the previous panel's scroll position and unsent drafts. */
+.office-task-detail {
+  position: fixed;
+  inset: 0;
+  z-index: 280;
+  background: rgba(26, 19, 32, 0.6);
+  display: grid;
+  place-items: center;
+  overflow-wrap: anywhere;
+}
+.office-task-detail > div {
+  display: flex;
+  width: min(720px, 94vw);
+  max-height: 90vh;
+}
+.office-task-detail .office-caption {
+  padding-inline: 16px 12px;
+  border-bottom: 1px solid var(--cth-ink-100);
+}
+.office-task-detail .office-caption button {
+  padding: 7px;
+}
+.office-right:has(> .office-task-detail) > :not(.office-task-detail) {
+  visibility: hidden;
+}
+.office-right > .office-task-detail {
+  position: absolute;
+  display: flex;
+  align-items: stretch;
+  background: var(--cth-cream-100);
+  z-index: 1;
+}
+.office-right > .office-task-detail > div {
+  width: 100%;
+  max-height: 100%;
 }
 .office-column .office-status {
   border-radius: 10px 10px 0 0;

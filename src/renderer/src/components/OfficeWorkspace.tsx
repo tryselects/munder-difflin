@@ -29,6 +29,7 @@ import { waitsOnHuman } from './TasksKanban';
 import { studioLabel, ActivityTab, CommandCenterPanel, TABS, type CCTab } from './CommandCenterPanel';
 import { AgentDetailPanel } from './AgentDetailPanel';
 import { AgentStrip } from './AgentStrip';
+import { TaskDetailOverlay } from './TaskDetailOverlay';
 import { SidebarSplitter } from './SidebarSplitter';
 import type { StudioMail } from '@shared/studioChat';
 import { StudioChat } from './StudioChat';
@@ -54,7 +55,7 @@ const primary: CCTab[] = ['floor', 'tasks', 'human', 'activity'];
 const tools: CCTab[] = ['memory', 'skills', 'triggers', 'graph', 'trigger-history', 'workers', 'terminal'];
 
 function home() {
-  useStore.setState({ agentPaneOpen: false, ccTabRequest: null });
+  useStore.setState({ agentPaneOpen: false, ccTabRequest: null, taskDetailId: null });
 }
 function navigate(page: CCTab | 'outputs') {
   const state = useStore.getState();
@@ -81,6 +82,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
   const agents = useStore((s) => s.agents);
   const leader = agents.find((a) => a.isGod);
   const ready = useStore((s) => s.godStatus) === 'ready';
+  const fullscreen = useStore((s) => s.fullscreenAgentId);
   const details = useStore((s) => s.agentPaneOpen);
   const request = useStore((s) => s.ccTabRequest);
   const history = useStore(triggerHistoryVisible);
@@ -154,6 +156,8 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
   const rail = collapsed ? 58 : Math.min(224, Math.max(174, viewport * 0.16));
   const side = Math.min(width, Math.max(320, viewport - rail - 390));
   const settings = label('Settings', '설정');
+  const teamMonitor = label('Team monitor', '팀 모니터');
+  const back = label('Back to team monitor', '팀 모니터로 돌아가기');
   return (
     <div className="office-layout">
       <nav className={'office-nav' + (collapsed ? ' folded' : '')} style={{ width: rail }}>
@@ -269,11 +273,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
       </nav>
 
       <div className="office-main">
-        <div
-          className="office-overview"
-          aria-hidden={!!page}
-          style={{ visibility: page ? 'hidden' : 'visible' }}
-        >
+        <div className="office-overview">
           <div className="office-caption">
             <LuHouse />
             <strong>Office</strong>
@@ -283,18 +283,24 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
             </button>
           </div>
           {children}
-          {!page && (
-            <section className="office-recent">
-              <div>
-                <strong>{label('Recent activity', '최근 활동')}</strong>
-                <button disabled={!leader} onClick={() => navigate('activity')}>
-                  {label('View all', '전체 보기')} <LuChevronRight />
-                </button>
-              </div>
-              <ActivityTab preview />
-            </section>
-          )}
+          <section className="office-recent">
+            <div>
+              <strong>{label('Recent activity', '최근 활동')}</strong>
+              <button disabled={!leader} onClick={() => navigate('activity')}>
+                {label('View all', '전체 보기')} <LuChevronRight />
+              </button>
+            </div>
+            <ActivityTab preview />
+          </section>
         </div>
+      </div>
+      <SidebarSplitter
+        width={side}
+        onChange={resize}
+        viewportWidth={viewport - rail}
+        max={viewport - rail - 390}
+      />
+      <aside className="office-right" style={{ width: side }}>
         {page && leader && (
           <section className="office-command" data-active={page}>
             {page === 'outputs' ? (
@@ -309,22 +315,16 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
             )}
           </section>
         )}
-      </div>
-      <SidebarSplitter
-        width={side}
-        onChange={resize}
-        viewportWidth={viewport - rail}
-        max={viewport - rail - 390}
-      />
-      <aside className="office-right" style={{ width: side }}>
         {employee && (
           <div className="office-detail">
-            <button onClick={home}>
-              <LuX />
-              {label('Team monitor', '팀 모니터')}
-            </button>
             {developer ? (
-              <AgentDetailPanel key={employee.id} agent={employee} />
+              <>
+                <button onClick={home}>
+                  <LuX />
+                  {teamMonitor}
+                </button>
+                <AgentDetailPanel key={employee.id} agent={employee} />
+              </>
             ) : (
               <StudioChat
                 key={employee.id}
@@ -337,9 +337,15 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
             )}
           </div>
         )}
-        <div className="office-roster" hidden={!!employee}>
+        {(page || (employee && !developer)) && (
+          <button className="office-close" aria-label={back} title={back} onClick={home}>
+            <LuX />
+          </button>
+        )}
+        {/* AgentStrip owns session restore, so keep it mounted behind the active panel. */}
+        <div className="office-roster" hidden={!!employee || !!page}>
           <div className="office-caption">
-            <strong>{label('Team monitor', '팀 모니터')}</strong>
+            <strong>{teamMonitor}</strong>
             <button
               disabled={!leader}
               title={t('commandCenter.tabs.floor')}
@@ -364,6 +370,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
           </div>
           <AgentStrip config={config} />
         </div>
+        {!(developer && fullscreen) && <TaskDetailOverlay />}
       </aside>
     </div>
   );

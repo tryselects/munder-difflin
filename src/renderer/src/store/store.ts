@@ -345,8 +345,7 @@ interface State {
    *  task board → 'tasks'). `seq` makes repeated identical requests distinct. */
   ccTabRequest: { tab: string; seq: number } | null;
   requestCommandCenterTab: (tab: string) => void;
-  /** The task whose detail overlay is open (rendered app-wide over the office
-   *  floor — the card content grows: contracts, deps, the human Q&A trail). */
+  /** The task shown over the current panel, or over the fullscreen terminal. */
   taskDetailId: string | null;
   openTaskDetail: (id: string) => void;
   closeTaskDetail: () => void;
@@ -896,7 +895,7 @@ export const useStore = create<State>((set, get) => ({
   },
   ccTabRequest: null,
   requestCommandCenterTab: (tab) =>
-    set((s) => ({ ccTabRequest: { tab, seq: (s.ccTabRequest?.seq ?? 0) + 1 } })),
+    set((s) => ({ taskDetailId: null, ccTabRequest: { tab, seq: (s.ccTabRequest?.seq ?? 0) + 1 } })),
   fullscreenAgentId: focusOnLoad(initialPrefersFocusMode, initialSelectedId),
   prefersFocusMode: initialPrefersFocusMode,
   ideInitialFile: null,
@@ -916,7 +915,7 @@ export const useStore = create<State>((set, get) => ({
   bumpToolCount: (id) =>
     set((s) => ({ toolCounts: { ...s.toolCounts, [id]: (s.toolCounts[id] ?? 0) + 1 } })),
   setGodStatus: (status) => set({ godStatus: status }),
-  select: (id) => set((s) => { persistAgents(s.agents, id); return { selectedId: id, agentPaneOpen: true, ccTabRequest: null }; }),
+  select: (id) => set((s) => { persistAgents(s.agents, id); return { selectedId: id, agentPaneOpen: true, ccTabRequest: null, taskDetailId: null }; }),
   updateAgent: (id, patch) =>
     set((s) => {
       const agents = s.agents.map(a => a.id === id ? { ...a, ...patch } : a);
