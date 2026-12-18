@@ -23,15 +23,6 @@ favicon.type = 'image/png';
 favicon.href = brandLogo;
 document.head.appendChild(favicon);
 
-const splashMark = document.querySelector('#cth-splash .mk');
-if (splashMark) {
-  const img = document.createElement('img');
-  img.src = brandLogo;
-  img.alt = 'Munder Difflin';
-  img.style.cssText = 'height:56px;width:auto;display:block';
-  splashMark.replaceWith(img);
-}
-
 // The loader stays over the window until the app has its first data (components/bootSplash.ts).
 // Out of #root before the first render, which would otherwise replace it at once.
 holdBootSplash();

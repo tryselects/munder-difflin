@@ -1,5 +1,5 @@
 import type { TeamDocument, TeamEdit, TeamFile, TeamProfile, TeamRoutes } from '../shared/teamDocuments';
-import type { StudioDoc, StudioAction, StudioId, StudioSetup, StudioState, StudioTurn } from '../shared/studio';
+import type { StudioDoc, StudioAction, StudioId, StudioProvider, StudioSetup, StudioState, StudioTurn } from '../shared/studio';
 import type { IntegrationActivityItem, IntegrationActivityKey } from '../shared/integrationActivity';
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import type { AttachWant } from '../shared/attachDialog';
@@ -658,6 +658,11 @@ export interface PreservedWorktreeSnapshot {
 
 const api = {
   officeOutputs: (reference?: string): Promise<import('../shared/officeOutputs').OutputList> => ipcRenderer.invoke('outputs:list', reference),
+  shortsAccount: (provider: StudioProvider): Promise<import('../shared/shortsOffice').AccountStatus> => ipcRenderer.invoke('shorts:account', provider),
+  connectShortsAccount: (provider: StudioProvider, install?: string): Promise<'ready' | 'started'> => ipcRenderer.invoke('shorts:connect', provider, install),
+  shortsDestination: (parent?: string): Promise<string> => ipcRenderer.invoke('shorts:destination', parent),
+  createShortsOffice: (setup: import('../shared/shortsOffice').ShortsSetup): Promise<string> => ipcRenderer.invoke('shorts:create', setup),
+  reviewOutput: (change: import('../shared/studioReview').ReviewChange): Promise<import('../shared/studioReview').ReviewEvent[]> => ipcRenderer.invoke('outputs:review', change),
   outputFolder: (): Promise<string> => ipcRenderer.invoke('outputs:folder'),
   revealOutput: (id?:string): Promise<void> => ipcRenderer.invoke('outputs:reveal',id),
   outputText: (id:string): Promise<string> => ipcRenderer.invoke('outputs:text',id),

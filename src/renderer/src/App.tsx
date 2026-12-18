@@ -16,6 +16,7 @@ import { AddAgentModal } from '@/components/AddAgentModal';
 import { MichaelBooting } from '@/components/MichaelBooting';
 import { StudioApp } from '@/studio/StudioApp';
 import { OnboardingWizard } from '@/components/OnboardingWizard';
+import { ShortsOnboarding } from '@/components/ShortsOnboarding';
 import { markBootShellMounted, markReconciled, skipBootWait, useBootGate } from '@/store/bootGate';
 import { holdForRecords, releaseIfDoor } from '@/components/bootSplash';
 import { BootSplashGate } from '@/components/BootSplashGate';
@@ -401,7 +402,18 @@ export function App() {
 
   if (!config.onboardingComplete) {
     if (new URLSearchParams(location.search).has('legacyStudio') && !config.harnessHome && !classic) return <StudioApp onClassic={() => setClassic(true)} />;
-    return <div className="office-shell office-setup"><OnboardingWizard onComplete={(next) => { setConfig(next); setHiveOpened(true); }} /></div>;
+    return (
+      <div className="office-shell office-setup">
+        {!config.harnessHome && !classic ? (
+          <ShortsOnboarding onAdvanced={() => setClassic(true)} />
+        ) : (
+          <OnboardingWizard
+            onBackToStudio={config.harnessHome ? undefined : () => setClassic(false)}
+            onComplete={(next) => { setConfig(next); setHiveOpened(true); }}
+          />
+        )}
+      </div>
+    );
   }
 
   // Launch-time hive picker: on reopen, let the user open their current hive,

@@ -1,9 +1,9 @@
 import Markdown from 'react-markdown';
 import { ReferenceRequest } from './ResearchRequest';
 import remarkGfm from 'remark-gfm';
-import { useStudioMail } from './useStudioMail';
+import { useStudioGroups } from './useStudioGroups';
 import type { StudioMail } from '@shared/studioChat';
-import { outputName, outputProjects, mentionsFile, scopeReferences } from '@shared/studioLibrary';
+import { outputName, mentionsFile, scopeReferences } from '@shared/studioLibrary';
 import { useEffect, useState, useMemo, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LuFolderOpen, LuCheck, LuArrowLeft, LuArrowUpRight } from 'react-icons/lu';
@@ -17,7 +17,20 @@ import {
 } from '@shared/officeOutputs';
 
 import { useTaskLedger } from '@/store/taskLedger';
-import { OutputBrowser, stamp, approved, approvalKey } from './OutputBrowser';
+import { OutputBrowser } from './OutputBrowser';
+import { OutputVersions, ProductionFiles, ownerName, passed } from './OutputVersions';
+import {
+  cutLabel,
+  readRevision,
+  reviewTime,
+  revisionHeader,
+  reviewState,
+  type ReviewChange,
+  type ReviewState,
+  type Pin,
+} from '@shared/studioReview';
+import { useStudioDraft, feedbackScope, type FeedbackDraft } from './useStudioDraft';
+import { chatName } from './chatNames';
 import { subtitleCues, workOrders, outputSeries, type OutputGroup } from '@shared/studioLibrary';
 type Props = {
   delivery?: StudioMail;
@@ -26,6 +39,7 @@ type Props = {
   onDispatch: () => void;
   taskMode: boolean;
   focusedJob?: string;
+  initialFile?: { project: string; id: string };
   onRelated?: (id: string) => void;
   onGallery: () => void;
   onReview: (open: boolean) => void;
@@ -34,7 +48,10 @@ function Review({
   file,
   agents,
   leader,
-  toggle,
+  review,
+  change,
+  disabled,
+  artists,
   group,
   choose,
   files,
@@ -48,7 +65,10 @@ function Review({
   file: OfficeOutput;
   agents: Agent[];
   leader: Agent;
-  toggle: () => void;
+  review: ReviewState;
+  change: (request: ReviewChange) => Promise<boolean>;
+  disabled: boolean;
+  artists: Agent[];
   group: OutputGroup;
   choose: (id: string) => void;
   files: ReactNode;
@@ -59,33 +79,37 @@ function Review({
   const [error, setError] = useState(false);
   const [sending, setSending] = useState(false);
   const [time, setTime] = useState(0);
-  const [comment, setComment] = useState('');
   const research = researchRun(file.relative);
-  const [who, setWho] = useState(
-    agents.find((a) => (research ? a.id === 'researcher' : file.relative.startsWith(a.id + '/')))?.id ??
+  const draft = useStudioDraft<FeedbackDraft>(feedbackScope(file.id), {
+    text: '',
+    timed: true,
+    pin: null,
+    to:
+      agents.find((a) => (research ? a.id === 'researcher' : file.relative.startsWith(a.id + '/')))?.id ??
       leader.id,
-  );
-  const [timed, setTimed] = useState(true);
+  });
+  const { text: comment, to: who, timed, pin, pending } = draft.draft;
+  const recipient = agents.find((a) => a.id === who);
   const url = 'studio-output://preview/' + file.id;
   const media = file.kind === 'video' || file.kind === 'audio';
   const player = useRef<HTMLMediaElement | null>(null);
-  const [tab, setTab] = useState<'captions' | 'feedback' | 'versions'>('captions');
+  const [tab, setTab] = useState<'captions' | 'feedback' | 'versions' | 'files'>(
+    pending || comment ? 'feedback' : 'captions',
+  );
   const [cues, setCues] = useState<ReturnType<typeof subtitleCues>>([]);
   const log = useStore((s) => s.sentLog);
   const comments = useMemo(
     () =>
       Object.entries(log)
         .flatMap(([agent, rows]) =>
-          rows
-            .filter(
-              (r) =>
-                r.text.startsWith('수정 요청 · ' + JSON.stringify(file.relative)) ||
-                r.text.startsWith('Revision request · ' + JSON.stringify(file.relative)),
-            )
-            .map((r) => ({ ...r, agent })),
+          rows.flatMap((r) => {
+            if (r.outputId && r.outputId !== file.id) return [];
+            const revision = readRevision(r.text, file.relative);
+            return revision ? [{ ...r, ...revision, agent }] : [];
+          }),
         )
         .sort((a, b) => b.ts - a.ts),
-    [log, file.relative],
+    [log, file.id, file.relative],
   );
   const folder = file.relative.slice(0, file.relative.lastIndexOf('/') + 1);
   const subtitles = group.entries.filter(
@@ -98,9 +122,22 @@ function Review({
   const feedbackStatus = ko
     ? { sent: '전송됨', queued: '대기 중', delivered: '전달됨', failed: '전송 실패', dropped: '취소됨' }
     : null;
-  const versions = group.entries
-    .filter((e) => outputSeries(e.file) === outputSeries(file))
-    .sort((a, b) => b.version - a.version);
+  const status = pending ? comments.find((c) => c.id === pending)?.status : undefined;
+  const waiting = status === 'queued';
+  const frozen = waiting || sending;
+  useEffect(() => {
+    if (status === 'sent' || status === 'delivered') draft.clearIfUnchanged();
+  }, [pending, status]);
+  const version = group.entries.find((e) => e.file.id === file.id)?.version ?? 0;
+  const final = review.finals.get(outputSeries(file))?.id === file.id;
+  const [duration, setDuration] = useState(0);
+  function seek(target: Pin, pinForRequest = true) {
+    if (player.current) {
+      player.current.pause();
+      player.current.currentTime = target.at;
+    }
+    if (!frozen && pinForRequest) draft.update({ pin: target, timed: true });
+  }
   useEffect(() => {
     setCues([]);
     if (!captionId || file.kind !== 'video') return;
@@ -117,30 +154,39 @@ function Review({
       live = false;
     };
   }, [captionId, file.kind]);
-  const current = cues.reduce((idx, c, i) => (c.at <= time + 0.01 ? i : idx), -1);
+  const current = cues.reduce(
+    (idx, c, i) => (Math.round(c.at * 1000) <= Math.round(time * 1000) ? i : idx),
+    -1,
+  );
   const cueList = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (tab !== 'captions' || player.current?.paused) return;
-    cueList.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
-  }, [tab, current]);
+    const list = cueList.current;
+    if (!list || tab !== 'captions') return;
+    const row = list.querySelector<HTMLElement>('[aria-current="true"]');
+    if (!row) return;
+    // Scrolling the entire dock here can hide the draft or video.
+    const dy = row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    if (dy < 0 || dy + row.offsetHeight > list.clientHeight) {
+      list.scrollTop += dy - (list.clientHeight - row.offsetHeight) / 2;
+    }
+  }, [tab, current, !!comment, !!pin]);
   const Media = file.kind === 'video' ? 'video' : 'audio';
   useEffect(() => {
     if (file.kind === 'text') void window.cth.outputText(file.id).then(setText, () => setBad(true));
   }, [file.id, file.kind]);
   async function request() {
-    if (!comment.trim() || sending) return;
+    if (!comment.trim() || frozen || !recipient) return;
+    setError(false);
     setSending(true);
+    player.current?.pause();
+    const target = media && timed && !bad ? (pin ?? { at: player.current?.currentTime ?? time }) : null;
     try {
       const folder = await window.cth.outputFolder();
       const list = await window.cth.officeOutputs(reference);
       if (!list.files.some((f) => f.id === file.id) || !useStore.getState().agents.some((a) => a.id === who))
         throw Error();
-      const when = media && timed && !bad ? ' @ ' + stamp(time) : '';
       const message =
-        (ko ? '수정 요청' : 'Revision request') +
-        ' · ' +
-        JSON.stringify(file.relative) +
-        when +
+        revisionHeader(file.relative, target, ko) +
         '\n' +
         comment.trim() +
         (research
@@ -149,9 +195,10 @@ function Review({
             : '\nUpdate this research folder and preserve the original evidence.'
           : deliveryBrief(folder));
       const state = useStore.getState();
-      state.enqueueMessage(who, message, { person: true });
-      if (approved(file.id)) toggle();
-      setComment('');
+      state.enqueueMessage(who, message, { person: true, outputId: file.id });
+      const queued = useStore.getState().sentLog[who]?.at(-1);
+      if (!queued || queued.text !== message.trim()) throw Error();
+      draft.update({ pending: queued.id, pin: target });
       setSending(false);
       setTab('feedback');
     } catch {
@@ -159,17 +206,71 @@ function Review({
       setSending(false);
     }
   }
-  const done = approved(file.id);
+  const done = passed(review, file.id);
   return (
     <div className={'studio-review' + (file.kind === 'video' ? ' ob-video' : '')}>
       <header>
-        <strong title={file.relative}>{outputName(file)}</strong>
-        <button onClick={() => void window.cth.revealOutput(file.id).catch(() => setError(true))}>
-          {ko ? '폴더에서 보기' : 'Reveal'}
+        <strong title={file.relative}>
+          {outputName(file)}
+          <small>
+            {[
+              ownerName(artists, file, ko),
+              version ? cutLabel(version, ko) : '',
+              duration ? Math.round(duration) + (ko ? '초' : 's') : null,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </small>
+        </strong>
+        <button
+          className="ob-reveal"
+          title={ko ? '폴더에서 보기' : 'Reveal in folder'}
+          aria-label={ko ? '폴더에서 보기' : 'Reveal in folder'}
+          onClick={() => void window.cth.revealOutput(file.id).catch(() => setError(true))}
+        >
+          <LuFolderOpen aria-hidden />
+          <span>{ko ? '폴더에서 보기' : 'Reveal'}</span>
         </button>
-        <button className={done ? 'approved' : 'studio-action'} aria-pressed={done} onClick={toggle}>
+        <button
+          className={done ? 'approved' : 'studio-action'}
+          aria-pressed={done}
+          disabled={disabled}
+          title={
+            final
+              ? ko
+                ? '버전에서 납품본 관리'
+                : 'Manage final in Versions'
+              : done
+                ? ko
+                  ? '검수 통과 취소'
+                  : 'Withdraw review'
+                : undefined
+          }
+          onClick={async () => {
+            if (final) {
+              setTab('versions');
+              return;
+            }
+            if (
+              (await change({ id: file.id, action: done ? 'withdraw' : 'pass' })) &&
+              !done &&
+              file.kind === 'video'
+            )
+              setTab('versions');
+          }}
+        >
           <LuCheck />
-          {done ? (ko ? '승인됨' : 'Approved') : ko ? '승인' : 'Approve'}
+          {final
+            ? ko
+              ? '현재 납품본'
+              : 'Current final'
+            : done
+              ? ko
+                ? '검수 통과됨'
+                : 'Passed'
+              : ko
+                ? '검수 통과'
+                : 'Pass review'}
         </button>
       </header>
       <div className="ob-body">
@@ -187,6 +288,10 @@ function Review({
               }}
               controls
               src={url}
+              onLoadedMetadata={(e) => {
+                if (Number.isFinite(e.currentTarget.duration)) setDuration(e.currentTarget.duration);
+                if (timed && pin) e.currentTarget.currentTime = pin.at;
+              }}
               onError={() => setBad(true)}
               onSeeked={(e) => setTime(e.currentTarget.currentTime)}
               onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
@@ -236,6 +341,9 @@ function Review({
                 <button aria-pressed={tab === 'versions'} onClick={() => setTab('versions')}>
                   {ko ? '버전' : 'Versions'}
                 </button>
+                <button aria-pressed={tab === 'files'} onClick={() => setTab('files')}>
+                  {ko ? '관련 자료' : 'Files'}
+                </button>
               </div>
               <div className="ob-notes" key={tab} ref={cueList}>
                 {tab === 'captions' &&
@@ -245,14 +353,9 @@ function Review({
                         className="ob-cue"
                         key={i}
                         aria-current={i === current ? 'true' : undefined}
-                        onClick={() => {
-                          if (player.current) {
-                            player.current.pause();
-                            player.current.currentTime = cue.at;
-                          }
-                        }}
+                        onClick={() => seek({ at: cue.at, cue: { index: i + 1, text: cue.text } })}
                       >
-                        <time>{stamp(cue.at)}</time>
+                        <time>{reviewTime(cue.at)}</time>
                         {cue.text}
                       </button>
                     ))
@@ -261,29 +364,24 @@ function Review({
                       {ko ? '이 영상에 연결된 SRT·VTT 자막이 없어요.' : 'No matching SRT or VTT captions.'}
                     </p>
                   ))}
-                {tab === 'versions' &&
-                  versions.map((e) => (
-                    <button
-                      className="ob-cue"
-                      key={e.file.id}
-                      aria-current={e.file.id === file.id ? 'true' : undefined}
-                      onClick={() => choose(e.file.id)}
-                    >
-                      <time>
-                        {e.version ? 'v' + String(e.version).padStart(2, '0') : ko ? '원본' : 'Original'}
-                      </time>
-                      {outputName(e.file)} · {new Date(e.file.modified).toLocaleDateString()}
-                    </button>
-                  ))}
+                {tab === 'files' && <ProductionFiles {...{ ko, file, group, artists, choose }} />}
+                {tab === 'versions' && (
+                  <OutputVersions {...{ ko, file, group, artists, review, choose, change, disabled }} />
+                )}
                 {tab === 'feedback' && (
                   <>
                     {comments.map((c) => (
                       <div key={c.id} className="ob-comment">
                         <small>
-                          → {agents.find((a) => a.id === c.agent)?.name ?? c.agent} ·{' '}
-                          {c.text.split('\n')[0].split(' @ ')[1]} {feedbackStatus?.[c.status] ?? c.status}
+                          {agents.find((a) => a.id === c.agent)?.name ?? c.agent} ·{' '}
+                          {feedbackStatus?.[c.status] ?? c.status}
                         </small>
-                        <p>{c.text.split('\n\n[Studio delivery]')[0].split('\n').slice(1).join('\n')}</p>
+                        {c.pin && (
+                          <button className="ob-jump" onClick={() => seek(c.pin!, false)}>
+                            {reviewTime(c.pin.at)} {c.pin.cue?.text} <LuArrowUpRight />
+                          </button>
+                        )}
+                        <p>{c.body}</p>
                       </div>
                     ))}
                     {!comments.length && <p>{ko ? '아직 수정 요청이 없어요.' : 'No change requests yet.'}</p>}
@@ -300,36 +398,86 @@ function Review({
             </>
           )}
           {files}
+          {media && !bad && timed && pin && (
+            <div className="ob-pin">
+              <button className="ob-jump" onClick={() => seek(pin, false)}>
+                <time>{reviewTime(pin.at)}</time> {pin.cue?.text || (ko ? '고정한 위치' : 'Pinned time')}{' '}
+                <LuArrowUpRight />
+              </button>
+              <div>
+                <small>
+                  {cutLabel(version, ko)}
+                  {pin.cue &&
+                    (ko ? ' · 자막 ' : ' · Caption ') +
+                      pin.cue.index +
+                      (cues.length ? ' / ' + cues.length : '')}
+                </small>
+                <button disabled={frozen} onClick={() => seek({ at: player.current?.currentTime ?? time })}>
+                  {ko ? '현재 재생 위치로 바꾸기' : 'Use current position'}
+                </button>
+              </div>
+            </div>
+          )}
+          {(comment || draft.failed) && (
+            <div className="studio-draft-bar">
+              <strong>
+                {waiting ? (ko ? '전송 대기 중' : 'Queued') : ko ? '작성 중인 의견' : 'Feedback draft'}
+              </strong>
+              {draft.restored && !waiting && <span>{ko ? '초안 복원됨' : 'Restored'}</span>}
+              {draft.failed && <span role="alert">{ko ? '초안 저장 실패' : 'Draft not saved'}</span>}
+              {!frozen && <button onClick={draft.clear}>{ko ? '초안 지우기' : 'Clear draft'}</button>}
+            </div>
+          )}
           <textarea
             rows={2}
+            disabled={frozen}
             value={comment}
-            onFocus={(e) => {
-              if (timed) player.current?.pause();
+            onFocus={() => {
+              if (timed && media) {
+                player.current?.pause();
+                if (!pin) draft.update({ pin: { at: player.current?.currentTime ?? time } });
+              }
             }}
-            onChange={(e) => setComment(e.target.value)}
+            onChange={(e) => draft.update({ text: e.target.value, pending: undefined })}
             placeholder={ko ? '어떤 부분을 수정할까요?' : 'What should change?'}
           />
           <footer>
             <select
               aria-label={ko ? '받는 사람' : 'Send to'}
               value={who}
-              onChange={(e) => setWho(e.target.value)}
+              disabled={frozen}
+              onChange={(e) => draft.update({ to: e.target.value })}
             >
+              {!recipient && (
+                <option value={who} disabled>
+                  {ko ? '다시 선택' : 'Choose recipient'}
+                </option>
+              )}
               {agents.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.name}
+                  {chatName(a, ko)}
                 </option>
               ))}
             </select>
             {media && !bad && (
               <label>
-                <input type="checkbox" checked={timed} onChange={(e) => setTimed(e.target.checked)} />
-                {stamp(time)}
+                <input
+                  type="checkbox"
+                  checked={timed}
+                  disabled={frozen}
+                  onChange={(e) =>
+                    draft.update({
+                      timed: e.target.checked,
+                      pin: e.target.checked ? { at: player.current?.currentTime ?? time } : null,
+                    })
+                  }
+                />
+                {timed && pin ? (ko ? '시각 고정됨' : 'Pinned') : reviewTime(time)}
               </label>
             )}
             <button
               className="studio-action"
-              disabled={sending || !comment.trim()}
+              disabled={frozen || !recipient || !comment.trim()}
               onClick={() => void request()}
             >
               {ko ? '수정 요청' : 'Request changes'}
@@ -353,6 +501,7 @@ export function OfficeOutputs({
   delivery,
   taskMode,
   focusedJob,
+  initialFile,
   onRelated,
   onGallery,
   onReview,
@@ -360,31 +509,49 @@ export function OfficeOutputs({
   const ko = useTranslation().i18n.language.startsWith('ko');
   const [result, setResult] = useState<OutputList>();
   const [error, setError] = useState(false);
-  const { mail } = useStudioMail();
   const { tasks } = useTaskLedger(5000);
   const [fromMessage, setFromMessage] = useState(delivery);
   const [folderError, setFolderError] = useState(false);
-  const [selected, setSelected] = useState<{ project: string; id?: string; reference?: string }>();
+  const [selected, setSelected] = useState<{ project: string; id?: string; reference?: string } | undefined>(
+    initialFile,
+  );
   const reference = selected?.reference;
   const [names, setNames] = useState<Record<string, string>>({});
-  const projects = useMemo(
-    () =>
-      outputProjects(
-        result?.files ?? [],
-        mail,
-        agents.map((a) => a.id),
-      ),
-    [result, mail, agents],
-  );
-  const [, refresh] = useState(0);
+  const { projects, artists } = useStudioGroups(result);
+  const review = useMemo(() => reviewState(result?.reviews ?? []), [result?.reviews]);
+  const [saving, setSaving] = useState(false);
+  const [reviewError, setReviewError] = useState(false);
+  const epoch = useRef(0);
+  async function change(request: ReviewChange) {
+    if (saving || result?.reviews === null) return false;
+    setSaving(true);
+    setReviewError(false);
+    try {
+      // Previous releases kept individual passes in the device profile.
+      // Only import a legacy approval on explicit selection, never as a final.
+      if (request.action === 'select' && !review.passed.has(request.id) && passed(review, request.id)) {
+        await window.cth.reviewOutput({ id: request.id, action: 'pass' });
+      }
+      const reviews = await window.cth.reviewOutput(request);
+      epoch.current++;
+      setResult((prior) => prior && { ...prior, reviews });
+      return true;
+    } catch {
+      setReviewError(true);
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
   useEffect(() => {
     let active = true,
       timer: ReturnType<typeof setTimeout>;
     async function load() {
       try {
+        const version = epoch.current;
         const next = await window.cth.officeOutputs(reference);
         if (!active) return;
-        setResult(scopeReferences(next, reference));
+        if (version === epoch.current) setResult(scopeReferences(next, reference));
 
         setError(false);
       } catch {
@@ -478,15 +645,18 @@ export function OfficeOutputs({
     ? (Object.keys(labels) as (keyof typeof labels)[]).filter((key) => project.sections[key].length)
     : [];
   function meta(entry: OutputGroup['primary']) {
-    const { file, version, delivered } = entry;
+    const { file, version } = entry;
     const size =
       file.size > 1024 * 1024
         ? (file.size / 1024 / 1024).toFixed(1) + ' MB'
         : Math.ceil(file.size / 1024) + ' KB';
     return [
-      delivered && (ko ? '납품본' : 'Delivered'),
-      approved(file.id) && (ko ? '승인됨' : 'Approved'),
-      agents.find((a) => file.relative.startsWith(a.id + '/'))?.name,
+      review.finals.get(outputSeries(file))?.id === file.id
+        ? ko
+          ? '납품본'
+          : 'Final'
+        : passed(review, file.id) && (ko ? '검수 통과' : 'Passed'),
+      ownerName(artists, file, ko),
       version ? 'v' + String(version).padStart(2, '0') : undefined,
       size,
     ]
@@ -518,6 +688,13 @@ export function OfficeOutputs({
   return (
     <div className="studio-outputs">
       {error && <p role="alert">{ko ? '결과물을 불러오지 못했어요.' : 'Unable to load outputs.'}</p>}
+      {(reviewError || result?.reviews === null) && (
+        <p role="alert">
+          {ko
+            ? '검수 기록을 확인하지 못했어요. 파일과 버전을 확인한 후 다시 시도하세요.'
+            : 'Could not update reviews. Check the file and version and try again.'}
+        </p>
+      )}
       {folderError && <p role="alert">{ko ? '폴더를 열 수 없어요.' : 'Cannot open folder.'}</p>}
       {result?.limited && <small>{ko ? '일부 파일만 표시 중입니다.' : 'Partial list.'}</small>}
       <div hidden={inspecting} className="ob-browser">
@@ -526,7 +703,8 @@ export function OfficeOutputs({
           tasks={taskMode}
           groups={projects}
           orders={orders}
-          agents={agents}
+          agents={artists}
+          review={review}
           focused={focusedJob}
           open={(g, id) => setSelected({ project: g.key, id })}
           onDispatch={onDispatch}
@@ -608,11 +786,10 @@ export function OfficeOutputs({
               onReference={openReference}
               leader={leader}
               agents={agents}
-              toggle={() => {
-                if (approved(file.id)) localStorage.removeItem(approvalKey(file.id));
-                else localStorage.setItem(approvalKey(file.id), '1');
-                refresh((i) => i + 1);
-              }}
+              artists={artists}
+              change={change}
+              review={review}
+              disabled={saving || result?.reviews === null}
             />
           ) : (
             <p>

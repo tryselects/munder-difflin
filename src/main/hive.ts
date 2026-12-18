@@ -1548,6 +1548,8 @@ export class HiveManager {
   async ensureAgent(
     meta: AgentMeta,
     opts: {
+      /** Provision a new preset seat without launching a provider or installing its hooks. */
+      standby?: boolean;
       semanticMemory?: boolean;
       /** The resolved mempalace CLI (memory.bin()); shimmed onto the agent's PATH. */
       mempalaceBin?: string | null;
@@ -1647,13 +1649,14 @@ export class HiveManager {
       // stopped flag, and a restore hold. `quickExits` stays (agentLive.ts).
       archived: false,
       stopped: false,
-      sleeping: false,
+      sleeping: !!opts.standby,
       restoreHold: undefined,
       lastSeen: Date.now()
     };
     if (meta.isGod) reg.godId = meta.id;
     this.atomicWriteJson(join(root, 'registry.json'), reg);
 
+    if (opts.standby) return { args: [], env: {} };
     this.appendLog({ kind: 'spawn', agentId: meta.id, name: meta.name, isGod: !!meta.isGod });
     // Only logs on an invalid cwd (rare) — not a per-spawn line, so no log spam.
     if (!cwd.valid) {

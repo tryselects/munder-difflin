@@ -9,6 +9,7 @@ export interface OfficeOutput {
 export interface OutputList {
   files: OfficeOutput[];
   limited: boolean;
+  reviews?: import('./studioReview').ReviewEvent[] | null;
   references?: Record<string, string[]>;
 }
 export function deliveryBrief(folder: string) {

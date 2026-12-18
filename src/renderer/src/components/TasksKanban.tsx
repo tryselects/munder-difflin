@@ -377,15 +377,17 @@ function TaskCard({ task, accent, assigneeName, onOpen, onDismiss }: {
 // line by line), dependencies resolved to their titles, the human Q&A trail,
 // and the move/assign controls. The host is shared by the dock and fullscreen.
 
-export function TaskDetail({ task, all, assigneeName, onMove, onAssign, onClose }: {
+export function TaskDetail({ task, all, assigneeName, onMove, onAssign, onClose, summary }: {
   task: HiveTask;
   all: HiveTask[];
   assigneeName?: string;
   onMove: (s: Status) => void;
   onAssign: () => void;
   onClose: () => void;
+  summary?: React.ReactNode;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const ko = i18n.language.startsWith('ko');
   const rtl = useRtl();
   const col = COLUMNS.find((c) => c.key === task.status) ?? COLUMNS[0];
   // Belt + suspenders: parseTasks normalizes these, but the ledger is a
@@ -394,16 +396,7 @@ export function TaskDetail({ task, all, assigneeName, onMove, onAssign, onClose 
     .map((id) => all.find((t) => t.id === id))
     .filter((t): t is HiveTask => !!t);
   const created = new Date(task.createdAt);
-  return (
-    <div className="office-task-detail" onClick={onClose}>
-      <div onClick={(e) => e.stopPropagation()}>
-        <PixelPanel noPadding style={{ display: 'flex', flexDirection: 'column', width: '100%', minHeight: 0 }}>
-          <div className="office-caption">
-            <strong>{t('kanban.taskTitle')}</strong>
-            <button aria-label={t('common.close')} title={t('common.close')} onClick={onClose}>
-              <LuX />
-            </button>
-          </div>
+  const record = (
           <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10, minHeight: 0, overflowY: 'auto' }}>
             {/* Title under a status-colored bar */}
             <div style={{ borderLeft: `4px solid ${col.accent}`, paddingLeft: 8 }}>
@@ -433,6 +426,7 @@ export function TaskDetail({ task, all, assigneeName, onMove, onAssign, onClose 
               </span>
             </div>
 
+            {task.result && <div style={{ whiteSpace: 'pre-wrap', userSelect: 'text', fontSize: 14, lineHeight: 1.65 }}>{task.result}</div>}
             {/* The contract — preserved line by line */}
             <div style={{
               padding: 10, background: 'var(--cth-paper-100)',
@@ -528,6 +522,26 @@ export function TaskDetail({ task, all, assigneeName, onMove, onAssign, onClose 
               </PixelButton>
             </div>
           </div>
+  );
+  return (
+    <div className="office-task-detail" onClick={onClose}>
+      <div onClick={(e) => e.stopPropagation()}>
+        <PixelPanel noPadding style={{ display: 'flex', flexDirection: 'column', width: '100%', minHeight: 0 }}>
+          <div className="office-caption">
+            <strong>{summary && task.title.match(/^([^|｜]+)[|｜]/)?.[1].trim() || t('kanban.taskTitle')}</strong>
+            <button aria-label={t('common.close')} title={t('common.close')} onClick={onClose}>
+              <LuX />
+            </button>
+          </div>
+          {summary ? (
+            <div className="studio-step-body">
+              {summary}
+              <details open={waitsOnHuman(task) || undefined}>
+                <summary>{ko ? '원문 · 작업 경로 · 상태 변경' : 'Original · Paths · Status and assignment'}</summary>
+                {record}
+              </details>
+            </div>
+          ) : record}
         </PixelPanel>
       </div>
     </div>

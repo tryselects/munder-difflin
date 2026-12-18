@@ -1,4 +1,5 @@
 import { ResearchRequest } from './ResearchRequest';
+import { useStudioDraft, type DispatchDraft } from './useStudioDraft';
 import { deliveryBrief, referenceBrief, usesReference } from '@shared/officeOutputs';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -117,12 +118,7 @@ export function CommandCenterPanel({ agent, fullscreen = false, workspaceTab }: 
   // A task-detail "assign" pre-fills the Floor dispatch box and jumps to it.
   // Seeded via the store one-shot (the detail overlay lives app-wide now);
   // { seq } makes every assign distinct so identical text re-seeds.
-  const [dispatchSeed, setDispatchSeed] = useState<{ text: string; seq: number }>({ text: '', seq: 0 });
-  const dispatchSeedRequest = useStore((s) => s.dispatchSeedRequest);
-  useEffect(() => {
-    if (!dispatchSeedRequest) return;
-    setDispatchSeed({ text: dispatchSeedRequest.text, seq: dispatchSeedRequest.seq });
-  }, [dispatchSeedRequest]);
+  const dispatchSeed = useStore((s) => s.dispatchSeedRequest);
   // Lifted so the memory-graph tab can jump to a specific agent's memory file.
   const [selectedMemoryAgent, setSelectedMemoryAgent] = useState<string | null>(null);
   const updateAgent = useStore((s) => s.updateAgent);
@@ -285,7 +281,7 @@ export function CommandCenterPanel({ agent, fullscreen = false, workspaceTab }: 
             <Centered>{t('commandCenter.noTerminal', { name: agent.name })}</Centered>
           )
         )}
-        {tab === 'floor' && <FloorTab seed={dispatchSeed} />}
+        {tab === 'floor' && <FloorTab key={dispatchSeed?.seq ?? 0} seed={dispatchSeed} />}
         {tab === 'tasks' && <TasksKanban />}
         {tab === 'human' && <AskMeTab />}
         {tab === 'triggers' && <TriggersTab />}
@@ -309,11 +305,17 @@ export function CommandCenterPanel({ agent, fullscreen = false, workspaceTab }: 
 
 // ─── Floor tab — roster, model, dispatch, dirs, assistant ────────────────────
 
-function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
+function FloorTab({ seed }: { seed: { text: string; seq: number; scope?: string } | null }) {
   const { t, i18n } = useTranslation();
   const ko = i18n.language.startsWith('ko');
   const developer = useStore(s => s.developerMode);
-  const [deliver, setDeliver] = useState(true);
+  const draft = useStudioDraft<DispatchDraft>(seed ? 'dispatch:' + (seed.scope ?? 'setup') : 'dispatch',
+    { text: seed?.text ?? '', deliver: true, to: '' });
+  const { text: dispatchText, deliver, to: dispatchTo } = draft.draft;
+  const [dispatching, setDispatching] = useState(false);
+  const exitSeed = () => {
+    if (seed && useStore.getState().dispatchSeedRequest === seed) useStore.setState({ dispatchSeedRequest: null });
+  };
   const rtl = useRtl();
   const agents = useStore((s) => s.agents);
   const godName = agents.find((a) => a.isGod)?.name ?? 'the orchestrator';
@@ -343,8 +345,6 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
   // new agent spawn on this, so the picker marks it — otherwise the only entry
   // reading "default" was the CLI's, which is a different thing entirely.
   const [defaultModel, setDefaultModel] = useState<string | undefined>(undefined);
-  const [dispatchTo, setDispatchTo] = useState<string>(''); // '' = Michael decides
-  const [dispatchText, setDispatchText] = useState('');
   const [dispatchMsg, setDispatchMsg] = useState<string | null>(null);
   // ── ISSUES section state ──
   const [issueRepo, setIssueRepo] = useState<string>('');
@@ -362,12 +362,6 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
       setDefaultModel(c.defaultModel);
     }).catch(() => { /* noop */ });
   }, []);
-
-  // Seed the dispatch box from a task-card "assign" (keyed on seq so repeat
-  // assigns re-prefill). seq === 0 is the untouched initial state — skip it.
-  useEffect(() => {
-    if (seed.seq > 0) setDispatchText(seed.text);
-  }, [seed.seq, seed.text]);
 
   // Restart an agent's PTY in place. `resume:true` reattaches its prior Claude
   // conversation (`--resume <sessionId>`, resolved in the main process from the
@@ -562,6 +556,15 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
   // 'broadcast' DEFAULT sent the same task to every worker at once. A worker
   // picked in the dropdown is forwarded as a SUGGESTION the god may follow.
   const dispatch = async () => {
+    if (dispatching || (dispatchTo && !agents.some((a) => a.id === dispatchTo))) return;
+    setDispatching(true);
+    try {
+      await sendDispatch();
+    } catch {
+      setDispatchMsg(ko ? '보내지 못했어요. 초안을 확인하고 다시 시도하세요.' : 'Could not send. Check the draft and retry.');
+    } finally { setDispatching(false); }
+  };
+  const sendDispatch = async () => {
     let body = dispatchText.trim();
     if (!body) return;
     if (!developer && usesReference(body)) {
@@ -589,7 +592,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
       { to: 'god', act: 'request', subject: t('commandCenter.taskFromHuman'), body: full },
       'human'
     );
-    if (res.ok) setDispatchText('');
+    if (res.ok) { draft.clearIfUnchanged(); exitSeed(); }
     setDispatchMsg(res.ok
       ? suggested
         ? t('commandCenter.sentToWithSuggestion', { godName, name: suggested.name })
@@ -621,8 +624,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
 
   const assignIssue = (issue: GHIssue) => {
     const body = (issue.body ?? '').slice(0, 200);
-    setDispatchText(`GitHub Issue #${issue.number}: ${issue.title}\n\n${body}\n\nURL: ${issue.url}`);
-    setDispatchTo(''); // Michael decomposes and assigns — no more broadcast blasts
+    useStore.getState().requestDispatchSeed(`GitHub Issue #${issue.number}: ${issue.title}\n\n${body}\n\nURL: ${issue.url}`, issue.url);
   };
 
   // Fleet totals across the roster (for the AGENTS summary band).
@@ -665,7 +667,8 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
           <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 8, color: 'var(--cth-ink-500)', flexShrink: 0 }}>
             {t('commandCenter.suggestedOwner')}
           </span>
-          <Select value={dispatchTo} onChange={setDispatchTo}>
+          <Select value={dispatchTo} disabled={dispatching} onChange={(to) => draft.update({ to })}>
+            {dispatchTo && !agents.some((a) => a.id === dispatchTo) && <option value={dispatchTo} disabled>{ko ? '담당자를 다시 선택하세요' : 'Choose a new owner'}</option>}
             <option value="">{t('commandCenter.michaelDecides', { godName })}</option>
             {agents.filter((a) => !a.isGod).map((a) => (
               <option key={a.id} value={a.id}>{a.name}</option>
@@ -675,14 +678,22 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
         <textarea
           dir={rtl ? 'auto' : undefined}
           value={dispatchText}
-          onChange={(e) => setDispatchText(e.target.value)}
+          disabled={dispatching}
+          onChange={(e) => draft.update({ text: e.target.value })}
+          className={developer ? undefined : 'studio-dispatch'}
           rows={2}
           placeholder={developer?t('commandCenter.dispatchPlaceholder', { godName }):ko?'예) 이번 인터뷰에서 30초 쇼츠 3편을 만들어 줘':'Create three 30-second clips from the interview'}
           style={textareaStyle}
         />
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6 }}>
-          {!developer && <label className="studio-deliver"><input type="checkbox" checked={deliver} onChange={e=>setDeliver(e.target.checked)}/>{ko?'결과물 폴더에 저장 요청':'Request delivery to Outputs'}</label>}
-          <PixelButton variant="primary" size="sm" onClick={dispatch} disabled={!dispatchText.trim()}>
+        <div className="studio-draft-bar">
+          {draft.restored && <span>{ko ? '초안 복원됨' : 'Draft restored'}</span>}
+          {draft.failed && <span role="alert">{ko ? '초안을 저장하지 못했어요.' : 'Draft could not be saved.'}</span>}
+          {seed && <button disabled={dispatching} onClick={exitSeed}>{ko ? '일반 지시로 돌아가기' : 'General dispatch'}</button>}
+          {!!dispatchText && <button disabled={dispatching} onClick={() => { draft.clear(); exitSeed(); }}>{ko ? '초안 지우기' : 'Clear draft'}</button>}
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 6 }}>
+          {!developer && <label className="studio-deliver"><input type="checkbox" disabled={dispatching} checked={deliver} onChange={e=>draft.update({ deliver: e.target.checked })}/>{ko?'결과물 폴더에 저장 요청':'Request delivery to Outputs'}</label>}
+          <PixelButton variant="primary" size="sm" onClick={dispatch} disabled={dispatching || !dispatchText.trim() || (!!dispatchTo && !agents.some((a) => a.id === dispatchTo))}>
             {t('commandCenter.dispatch')}
           </PixelButton>
           {dispatchMsg && <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>{dispatchMsg}</span>}

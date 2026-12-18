@@ -1,7 +1,7 @@
 /**
  * THE START LOADER STAYS UP UNTIL THE APP HAS ITS DATA.
  *
- * The loader ("booting the hive…", #cth-splash in index.html) sat inside #root, so React's
+ * The loader (#cth-splash in index.html) sat inside #root, so React's
  * first render replaced it, long before any screen had data: the founder's RC4 opened on the
  * orchestrator's screen with a blank terminal and a grey Session dot. Now main.tsx lifts it out
  * of #root before that render (holdBootSplash), over everything, and it leaves once, when the
@@ -22,8 +22,6 @@
  *   board         the first read of the task ledger (tasks.json, the board's cards in the sidebar) landed or failed
  *   screen        the shell is up (noted by BootSplashGate at once)
  *
- * The markup, its words and the brand logo swap in main.tsx are unchanged; only where the
- * element lives and how it leaves.
  */
 
 /** No start waits longer than this for its data; then the app shows as it is. */

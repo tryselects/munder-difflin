@@ -7,6 +7,10 @@ import { renderResponseStyle } from '../shared/responseStyle';
 import { skillsOffFor } from '../shared/agentSkills';
 import { registerOfficeOutputs } from './officeOutputIpc';
 import { registerStudio } from './studioIpc';
+import { nextShortsHome, provisionShortsOffice } from './shortsOffice';
+import { isStudioProvider, setupTerminal, type AccountStatus, type ShortsSetup } from '../shared/shortsOffice';
+import { buildMissingCliScript, describeMissingCli } from './cliInstall';
+import { detectNodeVersion, nodeIsUsable } from './nodeInstall';
 import { AgentDemand } from '../core/agentDemand';
 import { localDemandAllowed } from '../shared/localDemand';
 import { joinCommandLine, tokenizeCommand } from '../shared/commandLine';
@@ -1832,6 +1836,12 @@ function reportTempEndedByItself(rec: WorkerRec, exitCode: number | undefined, s
 // relaunch carries `noAutoInstall`, so the installer can never fire (let alone loop) a
 // second time — a binary that's somehow still missing just spawns and exits normally.
 ptyManager.setExitHandler((id, exitCode, info) => {
+  if (id === setupTerminal && ptyOwners.has(id)) {
+    loginWatcher.forget(id);
+    ptyOwners.delete(id);
+    ptyManager.forgetLookups();
+    return;
+  }
   // Record an ABNORMAL death before teardown — teardownPty drops the
   // pty->agent mapping, so after it runs we can no longer say WHOSE process
   // died. Only abnormal exits are recorded (recordAgentExit returns early on a
@@ -5280,6 +5290,90 @@ ipcMain.handle('integrations:activity', (evt, key: unknown) => {
   return integrationActivity(root ? join(root, 'log.jsonl') : null, key, { nameOf });
 });
 registerOfficeOutputs(() => readConfig().harnessHome, sender => primaryWindow?.webContents === sender);
+// First-run commands come only from the bundled provider catalog. This
+// terminal signs in or installs on request and never launches a model.
+function requireNewStudio(sender: Electron.WebContents) {
+  const config = readConfig();
+  if (primaryWindow?.webContents !== sender || config.onboardingComplete || config.harnessHome)
+    throw Error('Not a new office');
+}
+async function studioAccount(provider: unknown): Promise<AccountStatus> {
+  if (!isStudioProvider(provider)) throw Error('Invalid account');
+  await launchEnvReady();
+  const path = ptyManager.commandPath(provider);
+  if (path) return { state: await checkSignedIn(provider, path, ptyManager.childEnv(), homedir()) };
+  const npm =
+    ptyManager.isCommandAvailable('npm') && nodeIsUsable(detectNodeVersion(ptyManager.commandPath('node')));
+  return { state: 'missing', installer: describeMissingCli(provider, provider, npm) };
+}
+ipcMain.handle('shorts:account', ({ sender }, provider: unknown) => {
+  requireNewStudio(sender);
+  return studioAccount(provider);
+});
+ipcMain.handle('shorts:connect', async ({ sender }, provider: unknown, install?: string) => {
+  requireNewStudio(sender);
+  if (!isStudioProvider(provider)) throw Error('Invalid account');
+  const status = await studioAccount(provider);
+  if (status.state === 'signed-in') return 'ready';
+  requireNewStudio(sender);
+  if (ptyOwners.has(setupTerminal)) throw Error('Account setup already open');
+  let shellScript: string;
+  if (status.state === 'missing') {
+    const installer = status.installer;
+    if (!install || install !== installer.command) throw Error('Installer changed');
+    shellScript = buildMissingCliScript(provider, provider, installer.rung === 'npm');
+  } else {
+    if (install) throw Error('Already installed');
+    shellScript = buildLoginScript(
+      ptyManager.commandPath(provider)!,
+      providerLoginArgs(provider)!,
+      installInfoForProvider(provider).label,
+    );
+  }
+  const res = ptyManager.spawn(
+    { id: setupTerminal, cwd: homedir(), command: provider, cols: 120, rows: 32, shellScript },
+    sender,
+  );
+  if (!res.ok) throw Error('Setup could not start');
+  ptyOwners.set(setupTerminal, sender);
+  if (!install) loginWatcher.track(setupTerminal, provider);
+  return 'started';
+});
+ipcMain.handle('shorts:destination', ({ sender }, parent?: string) => {
+  requireNewStudio(sender);
+  return nextShortsHome(parent ?? homedir());
+});
+let creatingStudio = false;
+ipcMain.handle('shorts:create', async ({ sender }, setup: ShortsSetup) => {
+  requireNewStudio(sender);
+  if (creatingStudio || !setup || !isStudioProvider(setup.provider) || ptyOwners.has(setupTerminal))
+    throw Error('Setup in progress');
+  creatingStudio = true;
+  try {
+    const status = await studioAccount(setup.provider);
+    if (status.state !== 'signed-in') throw Error('ACCOUNT_REQUIRED');
+    requireNewStudio(sender);
+    await provisionShortsOffice(setup, skillsResourceDir());
+    requireNewStudio(sender);
+    return updateLocalConfig({
+      onboardingComplete: true,
+      audience: 'non-technical',
+      harnessHome: setup.home,
+      registeredRepos: [],
+      // Empty selects the provider's own default. Omitted keys would restore
+      // the legacy Claude model when config.json is read on the next boot.
+      defaultCommand: setup.provider,
+      godProvider: setup.provider,
+      godModel: '',
+      defaultModel: '',
+      godCommand: undefined,
+      autoMode: setup.autoMode === true,
+      telemetryEnabled: setup.telemetry === true,
+    }).harnessHome;
+  } finally {
+    creatingStudio = false;
+  }
+});
 registerStudio(sender => {
   const config = readConfig();
   return primaryWindow?.webContents === sender && !config.onboardingComplete && !config.harnessHome;

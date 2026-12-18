@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStore } from '@/store/store';
 import { TaskDetail, parseTasks, type HiveTask } from './TasksKanban';
+import { StudioTaskSummary, type OpenTaskFile } from './StudioTaskSummary';
 
 /**
  * App-wide host for the task detail: whoever calls store.openTaskDetail(id) —
@@ -11,11 +12,12 @@ import { TaskDetail, parseTasks, type HiveTask } from './TasksKanban';
 
 const POLL_MS = 5000;
 
-export function TaskDetailOverlay() {
+export function TaskDetailOverlay({ onOutput }: { onOutput?: OpenTaskFile }) {
   const taskDetailId = useStore((s) => s.taskDetailId);
   const closeTaskDetail = useStore((s) => s.closeTaskDetail);
   const agents = useStore((s) => s.agents);
   const restorable = useStore((s) => s.restorableAgents);
+  const archived = useStore((s) => s.archivedAgents);
   const [tasks, setTasks] = useState<HiveTask[]>([]);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -38,7 +40,7 @@ export function TaskDetailOverlay() {
   if (!task) return null;
 
   const nameFor = (id?: string): string | undefined =>
-    id ? (agents.find((a) => a.id === id)?.name ?? restorable.find((a) => a.id === id)?.name ?? id) : undefined;
+    id ? [...agents, ...restorable, ...archived].find((a) => a.id === id)?.name ?? id : undefined;
 
   // Moving a card writes ONE field. Operate on the RAW ledger (the same pattern
   // as TasksKanban.dismissTask), never on the display-parsed state: parseTasks
@@ -62,13 +64,15 @@ export function TaskDetailOverlay() {
     const god = st.agents.find((a) => a.isGod);
     if (god) st.select(god.id);
     const desc = task.description?.trim() ? task.description.trim() : '(no description)';
-    st.requestDispatchSeed(`Task: ${task.title}\nContext: ${desc}\n`);
+    st.requestDispatchSeed(`Task: ${task.title}\nContext: ${desc}\n`, task.id);
     st.requestCommandCenterTab('floor');
     closeTaskDetail();
   };
 
   return (
     <TaskDetail
+      key={task.id}
+      summary={onOutput && <StudioTaskSummary task={task} all={tasks} open={onOutput} />}
       task={task}
       all={tasks}
       assigneeName={nameFor(task.assignee)}

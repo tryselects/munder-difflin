@@ -26,9 +26,18 @@ export function scopeReferences(list: OutputList, reference?: string): OutputLis
 export function outputName(file: OfficeOutput) {
   return file.relative.split('/').at(-1)!;
 }
-function version(path: string) {
-  const matches = [...path.matchAll(/(?:^|[\/_. -])v(\d+)(?=[\/_. -]|$)/gi)];
-  return Number(matches.at(-1)?.[1] ?? 0);
+export function outputVersion(path: string) {
+  const parts = path.split('/');
+  const name = parts.pop()!;
+  const matches = [...name.matchAll(/(?:^|[_. -])v(\d+)(?=[_. -]|$)/gi)];
+  return Number(
+    matches.at(-1)?.[1] ??
+      parts
+        .reverse()
+        .find((s) => /^v\d+$/i.test(s))
+        ?.slice(1) ??
+      0,
+  );
 }
 
 export function mentionsFile(message: Pick<StudioMail, 'body'>, file: OfficeOutput) {
@@ -41,9 +50,12 @@ export function mentionsFile(message: Pick<StudioMail, 'body'>, file: OfficeOutp
 
 export function outputProjects(files: OfficeOutput[], mail: StudioMail[], owners: string[]) {
   const groups = new Map<string, OfficeOutput[]>();
+  const artists = new Set(owners);
   for (const file of files) {
     const folders = file.relative.split('/').slice(0, -1);
-    if (owners.includes(folders[0])) folders.shift();
+    // Historical <owner>/<job>/vNN/... remains a job even after a seat
+    // is archived or forgotten. Do not guess at arbitrary loose folders.
+    if (artists.has(folders[0]) || /^v\d+$/i.test(folders[2] ?? '')) folders.shift();
     const run = researchRun(file.relative);
     const key = run
       ? 'channel-research/' + run
@@ -63,7 +75,7 @@ export function outputProjects(files: OfficeOutput[], mail: StudioMail[], owners
       const entries = bucket
         .map((file) => ({
           file,
-          version: version(file.relative),
+          version: outputVersion(file.relative),
           delivered: !!delivery && mentionsFile(delivery, file),
         }))
         .sort(
@@ -144,8 +156,14 @@ export function outputProjects(files: OfficeOutput[], mail: StudioMail[], owners
 export type OutputGroup = ReturnType<typeof outputProjects>[number];
 export type OutputEntry = OutputGroup['entries'][number];
 
-export function outputSeries(file: OfficeOutput) {
-  return file.relative.replace(/(^|[\/_. -])v\d+(?=[\/_. -]|$)/gi, '$1v');
+export function outputSeries(file: Pick<OfficeOutput, 'relative'>) {
+  // Never elide the job, variant name or format. An editor reassignment
+  // between two numbered cuts of the same job should not fork the history.
+  const parts = file.relative.split('/');
+  const name = parts.pop()!;
+  if (/^v\d+$/i.test(parts[2] ?? '')) parts.shift();
+  const folders = parts.map((s) => (/^v\d+$/i.test(s) ? 'v' : s));
+  return [...folders, name.replace(/(^|[_. -])v\d+(?=[_. -]|$)/gi, '$1v')].join('/');
 }
 
 // Version numbers are local to a deliverable, not to the entire conversation.
@@ -167,17 +185,58 @@ export function latestOutputs(group: OutputGroup) {
   if (!group.key || !current.some((e) => e.file.kind === 'video')) return current;
   // Verification artifacts and working files remain available from the inspector.
   const review = new Set(group.sections.review);
-  const hasEditorSrt = current.some(({ file }) => /^editor\/.*\.srt$/i.test(file.relative));
+  const movies = current.filter((entry) => entry.file.kind === 'video');
+  const companion = (entry: OutputEntry) =>
+    movies.some(
+      ({ file }) =>
+        file.relative.slice(0, file.relative.lastIndexOf('/') + 1) ===
+        entry.file.relative.slice(0, entry.file.relative.lastIndexOf('/') + 1),
+    );
+  const subtitles = current.filter((e) => companion(e) && /\.(srt|vtt)$/i.test(e.file.relative));
   return current.filter((entry) => {
     const { file, delivered } = entry;
     if (file.kind === 'video' || file.kind === 'audio') return true;
     if (review.has(entry)) return false;
     if (file.kind === 'image') return !/(frames|대조|layout)/i.test(outputName(file));
     if (/\.(srt|vtt)$/i.test(file.relative))
-      return !(hasEditorSrt && /^copywriter\/.*\.srt$/i.test(file.relative));
+      return companion(entry) || delivered || !subtitles.some((s) => s.version > entry.version);
     if (!delivered && /^(title|selection)(?:[-_. ]v\d+)?\.md$/i.test(outputName(file))) return false;
     return delivered || !/\/v\d+\//i.test(file.relative);
   });
+}
+
+/** Companion drafts stay accessible without inflating the latest-output list. */
+export function previousMaterials(group: OutputGroup) {
+  const latest = new Set(latestOutputs(group));
+  return group.entries.filter(
+    (e) =>
+      !latest.has(e) &&
+      /(?:^|[-_. ])(?:title|timing|captions|dialogue)(?:[-_. ]v\d+)?\.(?:md|json|srt|vtt|ass)$/i.test(
+        outputName(e.file),
+      ) &&
+      !group.run &&
+      group.entries.some((v) => v.file.kind === 'video' && v.version > e.version),
+  );
+}
+
+export function resultSummary(result: string) {
+  // The full written result stays in the original-record disclosure.
+  return (
+    result
+      .replace(/(?:\b(?:outputs|hive|P)\/|(?:JOB=)?\/(?:Users|home)\/)[^\s,·]+/g, (path, offset) => {
+        // Retain an inline filename when the surrounding sentence needs it.
+        const leaf = path.split('/').pop() ?? '';
+        const trailing = !result.slice(offset + path.length).trim();
+        return !trailing && /\.(?:mp4|mov|webm|srt|vtt|wav|mp3)\b/i.test(leaf) ? leaf : '';
+      })
+      .replace(/(?:\s*·){2,}/g, ' ·')
+      .replace(/(?:\s*,){2,}/g, ',')
+      .replace(/[ \t]+([.,])/g, '$1')
+      .replace(/[ \t]{2,}/g, ' ')
+      .replace(/\.\s+\./g, '.')
+      .replace(/[,·]\s*$/, '')
+      .trim() || result
+  );
 }
 
 interface WorkStep {

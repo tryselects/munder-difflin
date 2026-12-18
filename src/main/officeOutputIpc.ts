@@ -4,6 +4,8 @@ import { createReadStream } from 'node:fs';
 import { Readable } from 'node:stream';
 import { readFile, stat } from 'node:fs/promises';
 import { mediaRange, inspectOutput, outputFolder, listOutputs } from './officeOutputs';
+import { readReviews, recordReview } from './studioReviews';
+import type { ReviewChange } from '../shared/studioReview';
 
 const mediaTypes: Record<string, string> = {
   '.mp4': 'video/mp4',
@@ -50,7 +52,13 @@ export function registerOfficeOutputs(
     const root = await folder(sender);
     const result = await listOutputs(root, reference);
     paths = new Map(result.files.map((f) => [f.id, join(root, f.relative)]));
-    return result;
+    return { ...result, reviews: await readReviews(root).catch(() => null) };
+  });
+  ipcMain.handle('outputs:review', async ({ sender }, change: ReviewChange) => {
+    const root = await folder(sender);
+    const path = paths.get(change.id);
+    if (!path) throw Error('File not listed');
+    return recordReview(root, path, change);
   });
   ipcMain.handle('outputs:folder', ({ sender }) => folder(sender));
   ipcMain.handle('outputs:reveal', async ({ sender }, id?: string) => {

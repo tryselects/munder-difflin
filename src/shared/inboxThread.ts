@@ -34,6 +34,8 @@ export type SendStatus = 'queued' | 'sent' | 'delivered' | 'failed' | 'dropped';
 export interface SentEntry {
   /** The queued message's id, so the drain can settle exactly this one. */
   id: string;
+  /** For feedback, the immutable office file that was being reviewed. */
+  outputId?: string;
   text: string;
   /** epoch ms it was sent from the composer */
   ts: number;

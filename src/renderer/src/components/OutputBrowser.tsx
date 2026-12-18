@@ -1,3 +1,6 @@
+import { useOutputTitles } from './useStudioGroups';
+import { ownerName, passed } from './OutputVersions';
+import type { ReviewState } from '@shared/studioReview';
 import { useEffect, useRef, useState } from 'react';
 import {
   LuArrowUpRight,
@@ -21,6 +24,7 @@ import { useStore, type Agent } from '@/store/store';
 import {
   latestOutputs,
   outputName,
+  outputSeries,
   workOrders,
   type OutputEntry,
   type OutputGroup,
@@ -28,7 +32,7 @@ import {
 import type { HiveTask } from './TasksKanban';
 
 type Jobs = ReturnType<typeof workOrders<HiveTask>>;
-const types = ['all', 'video', 'image', 'text', 'other'] as const;
+const types = ['all', 'final', 'video', 'image', 'text', 'other'] as const;
 const statusIcon = { todo: LuCircle, doing: LuCircleDot, blocked: LuCircleAlert, done: LuCircleCheck };
 const kindIcon = {
   video: LuClapperboard,
@@ -39,8 +43,6 @@ const kindIcon = {
 };
 export const stamp = (seconds: number) =>
   [Math.floor(seconds / 60), Math.floor(seconds % 60)].map((n) => String(n).padStart(2, '0')).join(':');
-export const approvalKey = (id: string) => 'studio.approved.' + id;
-export const approved = (id: string) => localStorage.getItem(approvalKey(id)) === '1';
 function category(entry: OutputEntry) {
   if (entry.file.kind === 'audio' || /\.(srt|vtt|ass|json|csv)$/i.test(entry.file.relative)) return 'other';
   return entry.file.kind;
@@ -105,6 +107,7 @@ type Props = {
   orders: Jobs;
   groups: OutputGroup[];
   agents: Agent[];
+  review: ReviewState;
   focused?: string;
   open: (group: OutputGroup, id: string) => void;
   reveal: () => void;
@@ -117,58 +120,38 @@ export function OutputBrowser({
   orders,
   groups,
   agents,
+  review,
   focused,
   open,
   reveal,
   showGallery,
   onDispatch,
 }: Props) {
-  const [titles, setTitles] = useState<Record<string, string>>({});
-  // Only the title manifests change the labels. Do not reload them on each directory poll.
-  const manifests = JSON.stringify(
-    groups.flatMap((g) => {
-      const title = g.entries.find((e) => /^title(?:-v\d+)?\.md$/i.test(outputName(e.file)));
-      return title && g.sections.videos.length === 1 ? [[g.key, title.file.id]] : [];
-    }),
-  );
-  useEffect(() => {
-    let active = true;
-    const entries: [string, string][] = JSON.parse(manifests);
-    void Promise.all(
-      entries.map(async ([key, id]) => {
-        const text = await window.cth.outputText(id).catch(() => '');
-        return [
-          key,
-          text
-            .match(/^#\s+([^\n]+)/)?.[1]
-            ?.trim()
-            .slice(0, 120) ?? '',
-        ];
-      }),
-    ).then((labels) => {
-      if (active) setTitles(Object.fromEntries(labels));
-    });
-    return () => {
-      active = false;
-    };
-  }, [manifests]);
+  const titles = useOutputTitles(groups);
   const [layout, setLayout] = useState<'grid' | 'list'>('grid');
   const [filter, setFilter] = useState<(typeof types)[number]>('all');
   const [expanded, setExpanded] = useState<string>();
   const current = expanded ?? focused ?? orders[0]?.id;
   const filters = ko
-    ? ['전체', '영상', '이미지', '문서', '기타']
-    : ['All', 'Videos', 'Images', 'Docs', 'Other'];
+    ? ['전체', '납품본', '영상', '이미지', '문서', '기타']
+    : ['All', 'Finals', 'Videos', 'Images', 'Docs', 'Other'];
   const states = ko
     ? { todo: '할 일', doing: '진행 중', blocked: '막힘', done: '완료' }
     : { todo: 'To do', doing: 'In progress', blocked: 'Blocked', done: 'Done' };
   const all = groups
-    .flatMap((group) => latestOutputs(group).map((entry) => ({ entry, group })))
+    .flatMap((group) =>
+      (filter === 'final'
+        ? group.entries.filter(({ file }) => review.finals.get(outputSeries(file))?.id === file.id)
+        : latestOutputs(group)
+      ).map((entry) => ({ entry, group })),
+    )
     .sort((a, b) => b.entry.file.modified - a.entry.file.modified);
-  const items = all.filter(({ entry }) => filter === 'all' || category(entry) === filter);
+  const items = all.filter(
+    ({ entry }) => filter === 'all' || filter === 'final' || category(entry) === filter,
+  );
   function tile({ group, entry }: (typeof all)[number]) {
     const { file, version } = entry;
-    const owner = agents.find((a) => a.id === (group.run ? 'researcher' : file.relative.split('/')[0]));
+    const final = review.finals.get(outputSeries(file));
     const title = titles[group.key];
     const label =
       title && file.kind === 'video'
@@ -179,9 +162,13 @@ export function OutputBrowser({
             ? title + (ko ? ' · 주요 장면' : ' · Key frames')
             : fileTitle(entry, group);
     const detail = [
-      owner?.name,
+      ownerName(agents, file, ko),
       version ? 'v' + String(version).padStart(2, '0') : outputName(file).split('.').pop()?.toUpperCase(),
-      approved(file.id) && (ko ? '승인됨' : 'Approved'),
+      final?.id === file.id
+        ? ko
+          ? '납품본'
+          : 'Final'
+        : passed(review, file.id) && (ko ? '검수 통과' : 'Passed'),
     ]
       .filter(Boolean)
       .join(' · ');
@@ -254,7 +241,7 @@ export function OutputBrowser({
               {filters[i]}
             </button>
           ))}
-          <small>{ko ? '최신 버전만' : 'Latest only'}</small>
+          {filter !== 'final' && <small>{ko ? '최신 버전만' : 'Latest only'}</small>}
         </div>
       )}
       <div className="ob-scroll">
@@ -335,11 +322,18 @@ export function OutputBrowser({
               ? ko
                 ? '아직 작업이 없어요.'
                 : 'No tasks yet.'
-              : ko
-                ? '표시할 결과물이 없어요.'
-                : 'No matching files.'}
-            <button className="studio-action" onClick={onDispatch}>
-              {ko ? '업무 지시' : 'Dispatch'}
+              : filter === 'final'
+                ? ko
+                  ? '영상 검수 후 버전 탭에서 납품본을 지정하세요.'
+                  : 'After review, choose a final in Versions.'
+                : ko
+                  ? '표시할 결과물이 없어요.'
+                  : 'No matching files.'}
+            <button
+              className="studio-action"
+              onClick={filter === 'final' ? () => setFilter('video') : onDispatch}
+            >
+              {filter === 'final' ? (ko ? '영상 보기' : 'Videos') : ko ? '업무 지시' : 'Dispatch'}
             </button>
           </div>
         )}

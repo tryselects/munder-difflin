@@ -18,6 +18,7 @@ import { systemLanguageOf } from '@/i18n/systemLanguage';
 
 export interface OnboardingWizardProps {
   onComplete: (config: HarnessConfig) => void;
+  onBackToStudio?: () => void;
 }
 
 /** The computer's language among the offered ones, else English. Read only by
@@ -98,8 +99,8 @@ const PROVIDER_BLURB_KEYS: Partial<Record<AgentProvider, string>> = {
   cursor: 'onboarding.providerBlurb.cursor'
 };
 
-export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
-  const { t } = useTranslation();
+export function OnboardingWizard({ onComplete, onBackToStudio }: OnboardingWizardProps) {
+  const { t, i18n } = useTranslation();
   // Onboarding runs before god exists in the store, so read the persisted name.
   const godName = useResolvedGodName();
   const [step, setStep] = useState<Step>('persona');
@@ -284,6 +285,11 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
 
             {step === 'persona' && (
               <>
+                {onBackToStudio && <div>
+                  <PixelButton variant="secondary" size="sm" onClick={onBackToStudio}>
+                    {i18n.language.startsWith('ko') ? '← 쇼츠 편집팀 만들기' : '← Create a Shorts team'}
+                  </PixelButton>
+                </div>}
                 <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
                   <div style={{
                     width: 56, height: 56, flexShrink: 0,

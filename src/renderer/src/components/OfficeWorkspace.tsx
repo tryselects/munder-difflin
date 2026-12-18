@@ -38,6 +38,7 @@ import { OfficeOutputs } from './OfficeOutputs';
 import './officeWorkspace.css';
 import './studioPanels.css';
 import './outputBrowser.css';
+import './studioReview.css';
 
 const icons = {
   office: LuHouse,
@@ -84,6 +85,19 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
   const agents = useStore((s) => s.agents);
   const leader = agents.find((a) => a.isGod);
   const ready = useStore((s) => s.godStatus) === 'ready';
+  useEffect(() => {
+    // The restored placeholder is replaced when the lead's session starts.
+    // Wait for the live row so that replacement cannot close the draft.
+    if (
+      !ready ||
+      !leader ||
+      leader.sleeping ||
+      sessionStorage.getItem('studio.firstDispatch') !== config.harnessHome
+    )
+      return;
+    sessionStorage.removeItem('studio.firstDispatch');
+    navigate('floor');
+  }, [ready, leader?.id, leader?.sleeping, config.harnessHome]);
   const fullscreen = useStore((s) => s.fullscreenAgentId);
   const details = useStore((s) => s.agentPaneOpen);
   const request = useStore((s) => s.ccTabRequest);
@@ -95,6 +109,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
   ).length;
   const [delivery, setDelivery] = useState<StudioMail>();
   const [focusedJob, focusJob] = useState<string>();
+  const [taskFile, setTaskFile] = useState<{ project: string; id: string }>();
   const [reviewing, review] = useState(false);
   const [browserKey, resetBrowser] = useState(0);
   const [widths, setWidths] = useState<Record<string, number>>({});
@@ -162,6 +177,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
           setQuery('');
           if (key === 'tasks') {
             focusJob(undefined);
+            setTaskFile(undefined);
             resetBrowser((k) => k + 1);
           }
           navigate(key);
@@ -193,6 +209,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
     navigate('outputs');
   };
   const related = (id: string) => {
+    setTaskFile(undefined);
     focusJob(id);
     navigate('tasks');
   };
@@ -353,6 +370,7 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
                 delivery={page === 'outputs' ? delivery : undefined}
                 taskMode={page === 'tasks'}
                 focusedJob={focusedJob}
+                initialFile={page === 'tasks' ? taskFile : undefined}
                 onReview={review}
                 onRelated={developer ? undefined : related}
                 onGallery={gallery}
@@ -414,7 +432,21 @@ export function OfficeWorkspace({ config, agent, width, viewport, resize, childr
           </div>
           <AgentStrip config={config} />
         </div>
-        {!(developer && fullscreen) && <TaskDetailOverlay />}
+        {!(developer && fullscreen) && (
+          <TaskDetailOverlay
+            onOutput={
+              developer
+                ? undefined
+                : (job, project, id) => {
+                    useStore.getState().closeTaskDetail();
+                    focusJob(job);
+                    setTaskFile({ project, id });
+                    resetBrowser((k) => k + 1);
+                    navigate('tasks');
+                  }
+            }
+          />
+        )}
       </aside>
     </div>
   );

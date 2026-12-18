@@ -150,7 +150,56 @@ test('working notes stay accessible in a film but standalone documents remain vi
   const notes = [file('writer/conv-a/title-v1.md'), file('researcher/conv-a/selection-v1.md')];
   const [film] = outputProjects([v10, ...notes], [delivery], owners);
   assert.equal(film.entries.length, 3);
-  assert.deepEqual(latestOutputs(film).map((entry) => entry.file), [v10]);
+  assert.deepEqual(
+    latestOutputs(film).map((entry) => entry.file),
+    [v10],
+  );
   const [docs] = outputProjects(notes, [], owners);
   assert.equal(latestOutputs(docs).length, 2);
+});
+
+test('previous materials stay attributed and attached when their original creator is archived', () => {
+  const { previousMaterials, resultSummary } = require('./load-ts.cjs')('src/shared/studioLibrary.ts');
+  const previous = ['title.md', 'captions.srt', 'timing.json'].map((f) =>
+    file('retired/episode-111/v01/' + f),
+  );
+  const latest = [file('editor/episode-111/v02/short.mp4'), file('editor/episode-111/v02/short.srt')];
+  for (const ids of [['editor', 'retired'], ['editor']]) {
+    const groups = outputProjects([...previous, ...latest], [], ids);
+    assert.equal(groups.length, 1);
+    const [group] = groups;
+    assert.equal(group.key, 'episode-111');
+    assert.deepEqual(
+      latestOutputs(group).map((e) => e.file),
+      latest,
+    );
+    assert.deepEqual(new Set(previousMaterials(group).map((e) => e.file)), new Set(previous));
+    assert.equal(group.entries.length, 5);
+    const [task] = workOrders(
+      [
+        {
+          id: 'SST-16',
+          title: '재제작 | 편집',
+          status: 'done',
+          description: 'episode-111 · source',
+          createdAt: '2026-01-01',
+        },
+      ],
+      groups,
+    );
+    assert.equal(task.related[0], group);
+  }
+  const written = '5.61초에서 1.67초로 줄여 표정을 살렸다. Zoe에게 인계. outputs/editor/v04/short.mp4';
+  assert.equal(resultSummary(written), '5.61초에서 1.67초로 줄여 표정을 살렸다. Zoe에게 인계.');
+});
+
+test('separate captions of the same age stay available, regardless of the name of the author', () => {
+  const inputs = [
+    'jay/job/v03/main.mp4',
+    'jay/job/v03/main.srt',
+    'mia/job/v03/ko.srt',
+    'mia/job/v02/dialogue.srt',
+  ].map((f) => file(f));
+  const [group] = outputProjects(inputs, [], ['jay', 'mia']);
+  assert.deepEqual(new Set(latestOutputs(group).map((e) => e.file)), new Set(inputs.slice(0, 3)));
 });

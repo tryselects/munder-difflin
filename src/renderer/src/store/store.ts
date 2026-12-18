@@ -20,6 +20,7 @@ import { isCompactionCommand } from '@shared/providerAutomation';
 import { preferredAgentRole } from '@shared/agentRole';
 import { isInboxNudge } from '@shared/hiveNudge';
 import type { SendStatus, SentEntry } from '@shared/inboxThread';
+import { settleFeedback } from './studioDrafts';
 import { refocusAfterRemoval, focusOnLoad, restoreFocus } from './focusMode';
 import { chooseRosterSource } from './rosterSource';
 import { ownerOfPath } from '@/ide/ownerOfPath';
@@ -351,8 +352,8 @@ interface State {
   closeTaskDetail: () => void;
   /** One-shot prefill for the Command Center's dispatch box (a task detail's
    *  "assign" from anywhere in the app). seq-keyed like ccTabRequest. */
-  dispatchSeedRequest: { text: string; seq: number } | null;
-  requestDispatchSeed: (text: string) => void;
+  dispatchSeedRequest: { text: string; seq: number; scope?: string } | null;
+  requestDispatchSeed: (text: string, scope?: string) => void;
   /** Unsent ASK ME answer drafts, keyed by task id — so switching tabs (which
    *  unmounts the ask-me view) doesn't eat a half-typed answer. Each keeps the
    *  question it was written on (`key`: picksKey), like the picks: a note is
@@ -393,7 +394,7 @@ interface State {
   /** Park a message for an agent. Returns nothing; the flush loop delivers it.
    *  `meta.instruction`, when set, is what gets typed into the PTY instead of
    *  `text` (UI/card surfaces still show `text`). */
-    enqueueMessage: (agentId: string, text: string, meta?: { slack?: { channel: string; thread_ts: string }; instruction?: string; precondition?: QueuedMessage['precondition']; compactUsed?: number; switchClear?: boolean; fromHuman?: boolean; person?: boolean; front?: boolean }) => void;
+    enqueueMessage: (agentId: string, text: string, meta?: { slack?: { channel: string; thread_ts: string }; instruction?: string; precondition?: QueuedMessage['precondition']; compactUsed?: number; switchClear?: boolean; fromHuman?: boolean; person?: boolean; front?: boolean; outputId?: string }) => void;
   /** Record something the person sent outside the queue (a steer, which reaches
    *  the agent on its next turn and is never parked), so the thread shows it
    *  beside everything else they sent. */
@@ -1118,8 +1119,8 @@ export const useStore = create<State>((set, get) => ({
   openTaskDetail: (id) => set({ taskDetailId: id }),
   closeTaskDetail: () => set({ taskDetailId: null }),
   dispatchSeedRequest: null,
-  requestDispatchSeed: (text) =>
-    set((s) => ({ dispatchSeedRequest: { text, seq: (s.dispatchSeedRequest?.seq ?? 0) + 1 } })),
+  requestDispatchSeed: (text, scope) =>
+    set((s) => ({ dispatchSeedRequest: { text, scope, seq: (s.dispatchSeedRequest?.seq ?? 0) + 1 } })),
   answerDrafts: {},
   setAnswerDraft: (taskId, key, text) =>
     set((s) => ({ answerDrafts: { ...s.answerDrafts, [taskId]: { key, text } } })),
@@ -1193,7 +1194,7 @@ export const useStore = create<State>((set, get) => ({
       // already has its own line in the activity digest or the hive ledger.
       // Drawing it as a bubble from the person would be a lie about who said it.
       if (!meta?.fromHuman && !meta?.person) return { messageQueues, agents };
-      const entry: SentEntry = { id: msg.id, text: msg.text, ts: msg.ts, status: 'queued' };
+      const entry: SentEntry = { id: msg.id, text: msg.text, ts: msg.ts, status: 'queued', outputId: meta.outputId };
       noteInLedger(agentId, msg.text, s.agents);
       const sentLog = { ...s.sentLog, [agentId]: [...(s.sentLog[agentId] ?? []), entry].slice(-SENT_LOG_CAP) };
       persistSentLog(sentLog);
@@ -1213,6 +1214,8 @@ export const useStore = create<State>((set, get) => ({
       const next = rows.map((e) => (e.id === id ? { ...e, status, settledAt: Date.now(), ...(leftAt ? { leftAt } : {}) } : e));
       const sentLog = { ...s.sentLog, [agentId]: next };
       persistSentLog(sentLog);
+      const message = next.find((e) => e.id === id);
+      if (message?.outputId) settleFeedback(currentHome, message);
       return { sentLog };
     }),
   removeQueuedMessage: (agentId, messageId) =>
