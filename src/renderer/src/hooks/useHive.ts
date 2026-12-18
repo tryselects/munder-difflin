@@ -560,8 +560,8 @@ export function useHive(config: HarnessConfig | null): void {
       const god: Agent = {
         id: GOD_ID,
         name: godName,
-        character: 'michael',
-        accent: 'lemon',
+        character: previous?.character ?? 'michael',
+        accent: previous?.accent ?? 'lemon',
         description,
         goal: previous?.goal,
         project: 'hive',

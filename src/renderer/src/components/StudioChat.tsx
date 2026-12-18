@@ -4,7 +4,7 @@ import { chatText } from '@shared/officeOutputs';
 import { useState, useEffect, useRef, useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TeammateSettings } from './TeammateSettings';
-import { LuEllipsis } from 'react-icons/lu';
+import { TeammateProfile } from './TeammateProfile';
 import { useStore, type Agent } from '@/store/store';
 import { tasksOf, useTaskLedger } from '@/store/taskLedger';
 import { applyTail, applyNewer, EMPTY_WINDOW, clockOf } from './historyModel';
@@ -189,11 +189,14 @@ export function StudioChat({ agent, onOutput }: ChatProps) {
   const tabs = [
     ['chat', ko ? '채팅' : 'Chat'],
     ['tasks', ko ? '업무' : 'Tasks'],
+    ['messages', ko ? '팀 메시지' : 'Messages'],
+    ['history', ko ? '기록' : 'History'],
+    ['profile', ko ? '프로필' : 'Profile'],
     ['prompt', ko ? '역할 및 프롬프트' : 'Role & prompt'],
     ['skills', ko ? '스킬' : 'Skills'],
     ['memory', ko ? '메모리' : 'Memory'],
   ] as const;
-  const [tab, setTab] = useState<(typeof tabs)[number][0] | 'messages' | 'history'>('chat');
+  const [tab, setTab] = useState<(typeof tabs)[number][0]>('chat');
   const { tasks } = useTaskLedger();
   const assigned = tasksOf(tasks, agent.id);
   const statuses = ko
@@ -205,30 +208,12 @@ export function StudioChat({ agent, onOutput }: ChatProps) {
         <strong>{agent.name}</strong>
         <span title={agent.description}>{agent.isGod ? (ko ? '팀장' : 'Team lead') : agent.description}</span>
       </header>
-      <nav aria-label={agent.name}>
+      <nav className="member-tabs" aria-label={agent.name}>
         {tabs.map(([key, title]) => (
           <button key={key} data-member-tab={key} aria-pressed={tab === key} onClick={() => setTab(key)}>
             {title}
           </button>
         ))}
-        <label
-          className="member-more"
-          data-active={tab === 'messages' || tab === 'history'}
-          title={ko ? '팀 메시지 및 기록' : 'Messages and history'}
-        >
-          <LuEllipsis />
-          <select
-            aria-label={ko ? '팀 메시지 및 기록' : 'Messages and history'}
-            value={tab === 'messages' || tab === 'history' ? tab : ''}
-            onChange={(e) => setTab(e.target.value === 'messages' ? 'messages' : 'history')}
-          >
-            <option value="" disabled>
-              {ko ? '더 보기' : 'More'}
-            </option>
-            <option value="messages">{ko ? '팀 메시지' : 'Messages'}</option>
-            <option value="history">{ko ? '기록' : 'History'}</option>
-          </select>
-        </label>
       </nav>
       <div className="studio-chat-body" hidden={tab !== 'chat'}>
         <Conversation {...mailbox} onOutput={onOutput} agent={agent} archive={false} />
@@ -244,6 +229,7 @@ export function StudioChat({ agent, onOutput }: ChatProps) {
           ))}
         </div>
       )}
+      <TeammateProfile key={agent.id} agent={agent} active={tab === 'profile'} />
       {(['prompt', 'skills', 'memory'] as const).map(
         (pane) => tab === pane && <TeammateSettings key={agent.id + pane} pane={pane} agent={agent} />,
       )}

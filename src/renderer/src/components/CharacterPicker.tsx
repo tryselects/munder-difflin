@@ -15,6 +15,7 @@ export interface CharacterPickerProps {
   accent: AccentColorName;
   /** Pixels per sprite pixel on the tiles. */
   scale?: number;
+  showAllPresets?: boolean;
   /** The preview harness has no store; it passes the list in. */
   avatars?: CustomAvatar[];
 }
@@ -24,7 +25,7 @@ export interface CharacterPickerProps {
  * this install's config, then the generated presets. One component for Add
  * Agent and Edit Agent, so the two never drift again.
  */
-export function CharacterPicker({ value, onPick, accent, scale = 2, avatars: avatarsProp }: CharacterPickerProps) {
+export function CharacterPicker({ value, onPick, accent, scale = 2, showAllPresets = false, avatars: avatarsProp }: CharacterPickerProps) {
   const { t } = useTranslation();
   const storeAvatars = useStore((s) => s.avatars);
   const avatars = avatarsProp ?? storeAvatars;
@@ -67,13 +68,13 @@ export function CharacterPicker({ value, onPick, accent, scale = 2, avatars: ava
 
       <Group
         title={t('avatars.picker.presets')}
-        right={
+        right={!showAllPresets && (
           <button type="button" onClick={() => setPresetsOpen((o) => !o)} style={linkBtn}>
             {presetsOpen ? t('avatars.picker.hidePresets') : t('avatars.picker.showPresets', { count: PRESET_COUNT })}
           </button>
-        }
+        )}
       >
-        {presetsOpen && Array.from({ length: PRESET_COUNT }, (_, n) => {
+        {(showAllPresets || presetsOpen) && Array.from({ length: PRESET_COUNT }, (_, n) => {
           const id = presetAvatarId(n);
           const label = t('avatars.picker.preset', { n: n + 1 });
           return (
@@ -131,6 +132,7 @@ function Tile({ active, accent, scale, character, label, title, onClick }: TileP
     <button
       type="button"
       onClick={onClick}
+      aria-pressed={active}
       title={title}
       style={{
         padding: 4,

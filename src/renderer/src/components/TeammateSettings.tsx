@@ -4,7 +4,6 @@ import { LuCheck, LuRefreshCw } from 'react-icons/lu';
 import type { TeamDocument, TeamFile, TeamProfile } from '@shared/teamDocuments';
 import { isDurableRole } from '@shared/agentRole';
 import { flushRosterNow, useStore, type Agent } from '@/store/store';
-import { EditAgentModal } from './EditAgentModal';
 import './teammateSettings.css';
 
 type Pane = 'prompt' | 'skills' | 'memory';
@@ -18,6 +17,7 @@ function useLabel() {
 
 export function TeammateSettings({ agent, pane }: { agent: Agent; pane: Pane }) {
   const l = useLabel();
+  const [sources, showSources] = useState(false);
   const [profile, setProfile] = useState<TeamProfile>();
   const [error, setError] = useState('');
   const [confirmRestart, setConfirmRestart] = useState(false);
@@ -90,6 +90,16 @@ export function TeammateSettings({ agent, pane }: { agent: Agent; pane: Pane }) 
   const doc: TeamFile = pane === 'skills' ? { skill: skill.name, file } : pane;
   return (
     <div className="member-settings">
+      {pane === 'prompt' && (
+        <div className="member-switch" role="group" aria-label={l('Prompt view', '프롬프트 보기')}>
+          <button aria-pressed={!sources} disabled={saving} onClick={() => showSources(false)}>
+            {l('Edit', '편집')}
+          </button>
+          <button aria-pressed={sources} disabled={saving} onClick={() => showSources(true)}>
+            {l('Prompt sources', '실제 전달 지침')}
+          </button>
+        </div>
+      )}
       {pane === 'skills' && (
         <div className="member-pickers">
           <label>
@@ -123,16 +133,36 @@ export function TeammateSettings({ agent, pane }: { agent: Agent; pane: Pane }) 
           )}
         </div>
       )}
-      <DocumentEditor
-        key={JSON.stringify(doc)}
-        agent={agent}
-        profile={profile}
-        doc={doc}
-        saving={saving}
-        setSaving={setSaving}
-        refresh={() => refresh((n) => n + 1)}
-        disabled={pane === 'skills' && skill.disabled}
-      />
+      {sources ? (
+        <div className="member-fields member-sources">
+          {[
+            [l('Last startup prompt', '최근 시작 프롬프트'), profile.launch],
+            ['identity.md', profile.identity],
+            [l('Session identity', '세션 시작 규칙'), profile.session],
+            [l('Response style', '공통 응답 방식'), profile.style],
+            [l('Saved instructions', '저장된 상시 지침'), profile.instructions],
+          ].map(
+            ([title, text]) =>
+              text && (
+                <section key={title}>
+                  <strong>{title}</strong>
+                  <pre>{text}</pre>
+                </section>
+              ),
+          )}
+        </div>
+      ) : (
+        <DocumentEditor
+          key={JSON.stringify(doc)}
+          agent={agent}
+          profile={profile}
+          doc={doc}
+          saving={saving}
+          setSaving={setSaving}
+          refresh={() => refresh((n) => n + 1)}
+          disabled={pane === 'skills' && skill.disabled}
+        />
+      )}
     </div>
   );
 }
@@ -155,7 +185,6 @@ function DocumentEditor({
   disabled: boolean;
 }) {
   const l = useLabel();
-  const [basics, setBasics] = useState(false);
   const prompt = doc === 'prompt';
   const memory = doc === 'memory';
   const [record, setRecord] = useState<TeamDocument>();
@@ -312,30 +341,6 @@ function DocumentEditor({
                 onChange={(e) => update({ goal: e.target.value })}
               />
             </label>
-            <details>
-              <summary>{l('View prompt sources', '실제 전달 지침 보기')}</summary>
-              {[
-                [l('Last startup prompt', '최근 시작 프롬프트'), profile.launch],
-                ['identity.md', profile.identity],
-                [l('Session identity', '세션 시작 규칙'), profile.session],
-                [l('Response style', '공통 응답 방식'), profile.style],
-                [l('Saved instructions', '저장된 상시 지침'), profile.instructions],
-              ].map(
-                ([title, text]) =>
-                  text && (
-                    <section key={title}>
-                      <strong>{title}</strong>
-                      <pre>{text}</pre>
-                    </section>
-                  ),
-              )}
-            </details>
-            {!agent.isGod && (
-              <details open={basics} onToggle={(e) => setBasics(e.currentTarget.open)}>
-                <summary>{l('Name, character and model', '이름 · 캐릭터 · 모델')}</summary>
-                {basics && <EditAgentModal agent={agent} inline onClose={() => setBasics(false)} />}
-              </details>
-            )}
             {draft.text !== profile.defaultPrompt && (
               <button type="button" disabled={saving} onClick={() => update({ text: profile.defaultPrompt })}>
                 {l('Use default prompt', '기본 프롬프트 불러오기')}
@@ -343,12 +348,7 @@ function DocumentEditor({
             )}
           </>
         )}
-        {!prompt && (
-          <details>
-            <summary>{l('File location', '파일 위치')}</summary>
-            <pre>{record.path}</pre>
-          </details>
-        )}
+        {!prompt && <small className="member-path">{record.path}</small>}
       </div>
       <div className="member-actions">
         <small role={problem ? 'alert' : 'status'}>

@@ -1,4 +1,3 @@
-import { useTranslation } from 'react-i18next';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { PixelPanel } from './PixelPanel';
 import { PixelButton } from './PixelButton';
@@ -23,7 +22,6 @@ const ACCENTS: AccentColorName[] = ['coral', 'mint', 'sky', 'lemon', 'lilac', 'p
 export interface EditAgentModalProps {
   agent: Agent;
   onClose: () => void;
-  inline?: boolean;
 }
 
 /**
@@ -31,8 +29,7 @@ export interface EditAgentModalProps {
  * Agent fields that matter after spawn; save only patches the durable roster
  * via updateAgent (engine changes apply on the next restart).
  */
-export function EditAgentModal({ agent, onClose, inline }: EditAgentModalProps) {
-  const korean = useTranslation().i18n.language.startsWith('ko') && inline;
+export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
   const developer = useStore(s => s.developerMode);
   const updateAgent = useStore((s) => s.updateAgent);
   const [config, setConfig] = useState<HarnessConfig | null>(null);
@@ -91,25 +88,56 @@ export function EditAgentModal({ agent, onClose, inline }: EditAgentModalProps) 
       provider,
       model,
       command,
-      ...(!inline && { description: trimmedDescription, goal: trimmedGoal || undefined })
+      description: trimmedDescription,
+      goal: trimmedGoal || undefined
     });
     onClose();
   };
 
-  const identityAndEngine = (
+  return (
+    <div
+      onClick={onClose}
+      style={{
+        position: 'fixed', inset: 0,
+        background: 'rgba(26, 19, 32, 0.6)',
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        zIndex: 500
+      }}
+    >
+      {/* Same box as Add Agent (940 / 95vw / 86vh). They are the two halves of
+          one job — describe an agent — and a tall narrow dialog next to a wide
+          one reads as two unrelated screens. */}
+      <div onClick={(e) => e.stopPropagation()} style={{ width: 940, maxWidth: '95vw' }}>
+        <PixelPanel variant="dialog" title="EDIT AGENT" style={{ padding: 16 }} noPadding>
+          <div style={{
+            display: 'flex', flexDirection: 'column', gap: 14,
+            padding: 16, maxHeight: '86vh', overflowY: 'auto'
+          }}>
+            {/* Two columns so the extra width is used rather than padded.
+                Identity and Engine are short field lists; Briefing is free
+                text and takes the taller side. minHeight keeps the dialog from
+                collapsing into a wide thin strip on a small form. flexShrink 0:
+                a set minHeight replaces the flex item's automatic minimum, so on
+                a short window the column was squeezed under its content and the
+                Engine note was drawn over cancel (Kevin's 10-edit.png, 9 Nov
+                2026); now the dialog scrolls instead. */}
+            <div style={{
+              display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+              gap: 16, alignItems: 'start', minHeight: 260, flexShrink: 0
+            }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 }}>
-            <Section label={korean ? '기본 정보' : 'Identity'} hint={korean ? '' : 'name · character · color'}>
-              <Row label={korean ? '이름' : 'Name'}>
+            <Section label="Identity" hint="name · character · color">
+              <Row label="Name">
                 <input
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Stanley"
                   style={inputStyle}
-                  autoFocus={!inline}
+                  autoFocus
                 />
               </Row>
 
-              <Row label={korean ? '캐릭터' : 'Character'}>
+              <Row label="Character">
                 <CharacterPicker
                   value={character}
                   accent={accent}
@@ -118,7 +146,7 @@ export function EditAgentModal({ agent, onClose, inline }: EditAgentModalProps) 
                 />
               </Row>
 
-              <Row label={korean ? '색상' : 'Color'}>
+              <Row label="Color">
                 <div style={{ display: 'flex', gap: 6 }}>
                   {ACCENTS.map((a) => (
                     <button
@@ -140,8 +168,8 @@ export function EditAgentModal({ agent, onClose, inline }: EditAgentModalProps) 
               </Row>
             </Section>
 
-            <Section label={korean ? '실행 설정' : 'Engine'} hint={korean ? '재시작 시 적용' : 'provider · model · next restart'}>
-              <Row label={korean ? '서비스' : 'Provider'}>
+            <Section label="Engine" hint="provider · model · next restart">
+              <Row label="Provider">
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                   {AGENT_PROVIDER_PRESETS.filter(p => developer || p.id === provider || ['claude','codex'].includes(p.id)).map((p) => {
                     const active = provider === p.id;
@@ -171,7 +199,7 @@ export function EditAgentModal({ agent, onClose, inline }: EditAgentModalProps) 
               </Row>
 
               {preset.supportsModel && (
-                <Row label={korean ? '모델' : 'Model'}>
+                <Row label="Model">
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     {(() => {
                       const known = modelsForProvider(provider);
@@ -206,55 +234,12 @@ export function EditAgentModal({ agent, onClose, inline }: EditAgentModalProps) 
 
               {engineEdited && (
                 <span data-edit-agent-engine-note style={{ fontSize: 12, color: 'var(--cth-ink-500)', lineHeight: '16px' }}>
-                  {korean ? '팀원을 재시작하면 새 모델 설정이 적용돼요.' : 'Engine changes are saved for the next restart. Use Command Center → Floor to restart a live session onto a new provider/model now.'}
+                  Engine changes are saved for the next restart. Use Command Center → Floor to restart a live session onto a new provider/model now.
                 </span>
               )}
             </Section>
 
               </div>
-  );
-
-  if (inline) return (
-    <div className="member-basics">
-      {identityAndEngine}
-      <button type="button" className="studio-action" onClick={save}>
-        {korean ? '기본 정보 저장' : 'Save basic info'}
-      </button>
-    </div>
-  );
-
-  return (
-    <div
-      onClick={onClose}
-      style={{
-        position: 'fixed', inset: 0,
-        background: 'rgba(26, 19, 32, 0.6)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-        zIndex: 500
-      }}
-    >
-      {/* Same box as Add Agent (940 / 95vw / 86vh). They are the two halves of
-          one job — describe an agent — and a tall narrow dialog next to a wide
-          one reads as two unrelated screens. */}
-      <div onClick={(e) => e.stopPropagation()} style={{ width: 940, maxWidth: '95vw' }}>
-        <PixelPanel variant="dialog" title="EDIT AGENT" style={{ padding: 16 }} noPadding>
-          <div style={{
-            display: 'flex', flexDirection: 'column', gap: 14,
-            padding: 16, maxHeight: '86vh', overflowY: 'auto'
-          }}>
-            {/* Two columns so the extra width is used rather than padded.
-                Identity and Engine are short field lists; Briefing is free
-                text and takes the taller side. minHeight keeps the dialog from
-                collapsing into a wide thin strip on a small form. flexShrink 0:
-                a set minHeight replaces the flex item's automatic minimum, so on
-                a short window the column was squeezed under its content and the
-                Engine note was drawn over cancel (Kevin's 10-edit.png, 9 Nov
-                2026); now the dialog scrolls instead. */}
-            <div style={{
-              display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-              gap: 16, alignItems: 'start', minHeight: 260, flexShrink: 0
-            }}>
-              {identityAndEngine}
               <div style={{ minWidth: 0 }}>
             <Section label="Briefing" hint="description · goal">
               <Row label="Description">
